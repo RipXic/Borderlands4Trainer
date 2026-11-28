@@ -585,6 +585,7 @@ static bool plate_button(const char* id, const char* piece, const char* label, I
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImU32 tint = act ? IM_COL32(200, 200, 200, 255) : hov ? IM_COL32(255, 255, 255, 255) : IM_COL32(232, 232, 232, 255);
     draw(dl, piece, p, ImVec2(p.x + sz.x, p.y + sz.y), tint);
+    if (hov) dl->AddRect(ImVec2(p.x - 2, p.y - 2), ImVec2(p.x + sz.x + 2, p.y + sz.y + 2), rgb_(kYellowHi, act ? 1.f : .9f), 3 * K, 0, std::max(1.5f, 2.5f * K));
     text(dl, f, p, ImVec2(p.x + sz.x, p.y + sz.y), txt, label, .5f, false);
     return click;
 }
@@ -685,8 +686,8 @@ static void draw_item(Item& it) {
     {   const ImVec2 row_p1(ImGui::GetWindowPos().x + right + S(5), ImGui::GetCursorScreenPos().y - S(3));
         row_dl->ChannelsSetCurrent(0);
         const bool hov = ImGui::IsMouseHoveringRect(ImVec2(row_p0.x - S(7), row_p0.y - S(4)), row_p1);
-        row_dl->AddRectFilledMultiColor(ImVec2(row_p0.x - S(7), row_p0.y - S(4)), row_p1, ui::rgb(hov ? 0x22231F : 0x16171A, .92f), ui::rgb(hov ? 0x1A1B1E : 0x101114, .80f), ui::rgb(hov ? 0x1A1B1E : 0x101114, .80f), ui::rgb(hov ? 0x22231F : 0x16171A, .92f));
-        row_dl->AddRect(ImVec2(row_p0.x - S(7), row_p0.y - S(4)), row_p1, ui::rgb(hov ? ui::kGold : ui::kLine, hov ? .45f : .7f));
+        row_dl->AddRectFilledMultiColor(ImVec2(row_p0.x - S(7), row_p0.y - S(4)), row_p1, ui::rgb(hov ? 0x2E2A1C : 0x16171A, .92f), ui::rgb(hov ? 0x221F17 : 0x101114, .80f), ui::rgb(hov ? 0x221F17 : 0x101114, .80f), ui::rgb(hov ? 0x2E2A1C : 0x16171A, .92f));
+        row_dl->AddRect(ImVec2(row_p0.x - S(7), row_p0.y - S(4)), row_p1, ui::rgb(hov ? ui::kGoldHi : ui::kLine, hov ? .9f : .7f), 0.f, 0, hov ? S(2.f) : 1.f);
         if (active_mark) row_dl->AddRectFilled(ImVec2(row_p0.x - S(7), row_p0.y - S(4)), ImVec2(row_p0.x - S(4), row_p1.y), ui::rgb(ui::kGold));
         row_dl->ChannelsMerge(); }
     ImGui::Dummy(ImVec2(0, S(2)));
@@ -720,6 +721,11 @@ static void draw_item_skin(Item& it) {
     const ImVec2 p1(p0.x + w, p0.y + rowh);
     const bool hov = ImGui::IsMouseHoveringRect(p0, p1) && ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem);
     draw(dl, "row", p0, p1, hov ? IM_COL32(255, 255, 255, 255) : IM_COL32(222, 222, 222, 255));
+    if (hov) {   // the tint alone was hard to see: a yellow frame, a light wash and a bar on the left mark the row under the mouse
+        dl->AddRectFilled(p0, p1, rgb_(kYellow, .07f), 4 * K);
+        dl->AddRect(p0, p1, rgb_(kYellow, .85f), 4 * K, 0, std::max(1.5f, 2.5f * K));
+        dl->AddRectFilled(ImVec2(p0.x + 6 * K, p0.y + rowh * .2f), ImVec2(p0.x + 12 * K, p1.y - rowh * .2f), rgb_(kYellow), 2 * K);
+    }
     const float pad = 20 * K;
     // badge column (always reserved for toggles so the check boxes line up)
     const ImVec2 bsz(size("badge").x * (jstr(g_lay, "badge_prefix").empty() ? .8f : 1.f), size("badge").y);
