@@ -14,6 +14,8 @@
 #include <functional>
 #include "dk.h"
 #include "ue.h"
+#include "MinHook.h"
+#include <intrin.h>
 #include <atomic>
 #include <Xinput.h>
 #include "pad_share.h"
@@ -2400,6 +2402,7 @@ static json vaultcard_cmd(const json& a) {
 // of the game's own count whenever that count changes. "live" = the values last written by this game process, so a
 static json g_pts = json::object();            // {bonus: {key: {skill_points, spec_tokens}}, live: {pid, key, w: [a, b]}}
 static std::string g_pts_key; static uintptr_t g_pts_pawn = 0; static int32_t g_pts_w[2] = { -1, -1 };
+static ULONGLONG g_pts_bind_at = 0;            // when the current character was bound (its trees read empty while it loads)
 static std::string pts_file() { return g_data_dir + "\\points_bonus.json"; }
 static void pts_save() {
     g_pts["live"] = { {"pid", (uint64_t)GetCurrentProcessId()}, {"key", g_pts_key}, {"w", { g_pts_w[0], g_pts_w[1] }} };
@@ -2430,7 +2433,7 @@ static bool pts_bind(uintptr_t pawn) {   // new player character: find whose it 
     if (pawn == g_pts_pawn && !g_pts_key.empty()) return true;
     pts_load_once();
     const std::string k = pts_char_key(); if (k.empty()) return false;
-    g_pts_pawn = pawn; g_pts_key = k; g_pts_w[0] = g_pts_w[1] = -1;
+    g_pts_pawn = pawn; g_pts_key = k; g_pts_w[0] = g_pts_w[1] = -1; g_pts_bind_at = GetTickCount64();
     const json lv = g_pts.value("live", json::object());
     if (lv.is_object() && lv.value("pid", (uint64_t)0) == (uint64_t)GetCurrentProcessId() && lv.value("key", std::string()) == k && lv.contains("w") && lv["w"].is_array() && lv["w"].size() == 2)
         for (int i = 0; i < 2; ++i) g_pts_w[i] = lv["w"][i].is_number() ? lv["w"][i].get<int32_t>() : -1;
@@ -2504,6 +2507,7 @@ static void tree_tick(uintptr_t pawn, ULONGLONG now) {
         if (lower) { lower_seen = true; sig += gname + now_nodes.dump(); continue; }
         if (now_nodes != old) { if (now_nodes.empty()) mem.erase(gname); else mem[gname] = now_nodes; changed = true; }
     }
+    if (lower_seen && GetTickCount64() - g_pts_bind_at < 20000) { low_sig.clear(); low_n = 0; lower_seen = false; }   // still loading: not a respec
     if (lower_seen) {
         if (sig == low_sig) ++low_n; else { low_sig = sig; low_n = 1; }
         if (low_n >= 3) { for (auto& [gname, e] : live) { json n2 = json::object(); for (auto& [k, v] : e.second) n2[std::to_string(k)] = v; if (n2.empty()) mem.erase(gname); else mem[gname] = n2; }
@@ -2511,21 +2515,91 @@ static void tree_tick(uintptr_t pawn, ULONGLONG now) {
     } else { low_sig.clear(); low_n = 0; }
     if (changed) pts_save();
 }
+// Pool check guard (1.1.8). On every save / menu / load the game checks each point pool (GbxProgressionManager, game
+// fn at sig kPoolCheckSig: rcx = manager, r8 = the pool def): its value must be the level-based count (level - 1, or level).
+// Any other value refunds EVERY skill in every tree of that pool and sets the count back (found 2026-11-28 with a
+// logging hook: manager -> game+0x89355DC -> reset of each graph). The trainer's kept points made the value differ, so
+// each check dropped all skills for ~0.5 s until the tree keeper spent them again (stacks like Footwork were lost).
+// The guard shows the game its own count during the check (value - kept bonus) and puts the kept points back after it,
+// so nothing is refunded. If the game changed the count (level up), the bonus goes on top of the new count.
+// DEAD END: hardware breakpoints on the pool (who_writes) crash this game.
+static const char* kPoolCheckSig = "41 57 41 56 56 57 53 48 81 EC 80 00 00 00 48 8B 05 ?? ?? ?? ?? 48 31 E0 48 89 44 24 78 4C 8B B9 A8 00 00 00";
+typedef uintptr_t (__fastcall* PoolCheck_t)(uintptr_t, uintptr_t, uintptr_t, uintptr_t);
+static PoolCheck_t o_pool_check = nullptr; static void* g_pool_check_at = nullptr; static bool g_pool_check_tried = false;
+static std::atomic<uintptr_t> g_pg_pawn{ 0 };          // the player character whose kept points the guard protects
+static std::atomic<int> g_pg_bonus[2] = { 0, 0 };      // kept skill points / specialization tokens (0 = guard does nothing)
+static std::atomic<int> g_pg_saves{ 0 };               // checks the guard kept from refunding (trainer report / log)
+static std::atomic<int> g_pg_game[2] = { -1, -1 };     // the game's own count, learned from its last check (-1 = not seen yet)
+static std::atomic<uintptr_t> g_pg_game_actor[2] = { 0, 0 };   // ... and whose it is
+static uintptr_t __fastcall hk_pool_check(uintptr_t mgr, uintptr_t b, uintptr_t pool, uintptr_t d) {
+    // Solo only (pts_tick zeroes the bonus otherwise). Matched by pool, not by the bound character: on a load the game
+    // checks before the trainer knows the new character (the last-played character's bonus is preloaded at start).
+    int idx = -1; uintptr_t slot = 0, actor = 0;
+    if (mgr && pool && ue::rd_as(mgr + 0xA8, actor) && actor) {
+        // container (manager +0xF0): +0x18 = pool list (0x30-byte entries, pool def @+0x10), +0x28 = PointsAcquiredPerPool
+        uintptr_t list = 0, vals = 0; int32_t ln = 0, vn = 0;
+        if (ue::rd_as(mgr + 0xF0 + 0x18, list) && ue::rd_as(mgr + 0xF0 + 0x20, ln) && ue::rd_as(mgr + 0xF0 + 0x28, vals) && ue::rd_as(mgr + 0xF0 + 0x30, vn) && list && vals)
+            for (int i = 0; i < ln && i < 2 && i < vn; ++i) { uintptr_t def = 0; if (ue::rd_as(list + i * 0x30 + 0x10, def) && def == pool) { idx = i; slot = vals + i * 4; break; } }
+    }
+    if (idx < 0) return o_pool_check(mgr, b, pool, d);
+    const int bonus = g_pg_bonus[idx].load();
+    int32_t cur = 0; ue::rd_as(slot, cur);
+    if (bonus <= 0 || cur < bonus) {                 // nothing kept (or the game's own count): the game decides alone
+        const uintptr_t r = o_pool_check(mgr, b, pool, d);
+        int32_t after = cur; ue::rd_as(slot, after);
+        g_pg_game[idx] = after; g_pg_game_actor[idx] = actor;              // after a check the value is the game's own
+        if (bonus > 0 && after != cur) g_tree_restore_at = GetTickCount64() + 250;   // it refunded the tree: spend it again
+        return r;
+    }
+    const int32_t base = cur - bonus;
+    ue::mwrite(slot, &base, 4);                      // the game sees its own count: no mismatch, nothing refunded
+    const uintptr_t r = o_pool_check(mgr, b, pool, d);
+    int32_t after = base; ue::rd_as(slot, after);
+    g_pg_game[idx] = after; g_pg_game_actor[idx] = actor;
+    const int32_t back = after == base ? cur : (int32_t)std::clamp<long long>((long long)after + bonus, 0, 1000000);
+    ue::mwrite(slot, &back, 4); g_pts_w[idx] = back;
+    if (after == base) g_pg_saves.fetch_add(1);
+    else g_tree_restore_at = GetTickCount64() + 250;   // the game set another count (it refunded the tree): spend it again
+    return r;
+}
+static void pool_guard_install() {
+    if (g_pool_check_tried) return; g_pool_check_tried = true;
+    auto hits = ue::find_code(kPoolCheckSig, 2);
+    if (hits.size() != 1) { plog("skill points guard: pool check not found (" + std::to_string(hits.size()) + " matches) - kept points still work, skills may flicker on saves"); return; }
+    void* p = (void*)hits[0];
+    if (MH_CreateHook(p, (void*)&hk_pool_check, (void**)&o_pool_check) != MH_OK || MH_EnableHook(p) != MH_OK) { plog("skill points guard: hook failed"); return; }
+    g_pool_check_at = p; plog("skill points guard on (game+" + hexstr((uintptr_t)p - game_base()) + ")");
+}
 static void pts_tick() {
     static ULONGLONG at = 0; const ULONGLONG now = GetTickCount64(); if (now - at < 250) return; at = now;   // 4x a second: a dropped tree is back within ~0.5 s
-    if (!session().value("standalone", false)) return;
-    const uintptr_t pawn = player_pawn(); if (!pawn) return;
+    if (!session().value("standalone", false)) { g_pg_bonus[0] = g_pg_bonus[1] = 0; return; }   // the guard is solo only
     pts_load_once();
-    if (g_pts["bonus"].empty()) return;   // nothing kept: no save read at all
+    if (g_pts["bonus"].empty()) { g_pg_bonus[0] = g_pg_bonus[1] = 0; return; }   // nothing kept: no save read at all
+    if (!g_pool_check_tried) {   // before any character: the last-played character's kept points, so its load is guarded too
+        const json lv = g_pts.value("live", json::object());
+        const std::string lk = lv.is_object() ? lv.value("key", std::string()) : std::string();
+        const json bb = lk.empty() ? json::object() : g_pts["bonus"].value(lk, json::object());
+        if (bb.is_object()) { g_pg_bonus[0] = std::max(0, bb.value("skill_points", 0)); g_pg_bonus[1] = std::max(0, bb.value("spec_tokens", 0)); }
+        if (g_pg_bonus[0] > 0 || g_pg_bonus[1] > 0) pool_guard_install();
+    }
+    const uintptr_t pawn = player_pawn(); if (!pawn) return;
     if (!pts_bind(pawn)) return;
     uintptr_t slot[3]; if (!pts_slots(pawn, slot)) return;
+    // the pool check guard protects this character's kept points (see hk_pool_check)
+    g_pg_pawn = pawn; for (int i = 0; i < 2; ++i) g_pg_bonus[i] = std::max(0, pts_bonus(i));
+    if (g_pg_bonus[0] > 0 || g_pg_bonus[1] > 0) pool_guard_install();
     bool wrote = false;
     for (int i = 0; i < 2; ++i) {
         const int b = pts_bonus(i); if (b <= 0) continue;
         int32_t v = 0; if (!ue::rd_as(slot[i], v)) continue;
         if (v == g_pts_w[i]) continue;                       // still what we wrote
-        const int32_t nv = (int32_t)std::clamp<long long>((long long)v + b, 0, 1000000);   // the game recounted: its count + the bonus
-        if (ue::mwrite(slot[i], &nv, 4)) { g_pts_w[i] = nv; wrote = true; plog("points: game count " + std::to_string(v) + " + kept " + std::to_string(b) + " -> " + std::to_string(nv)); }
+        // with the guard the game's own count is known from its checks (a save can hold the count WITH the kept points,
+        // so "value + bonus" would add them twice); without it the value is the game's recount
+        int32_t game = v;
+        if (g_pool_check_at) { if (g_pg_game_actor[i].load() != pawn) continue; game = g_pg_game[i].load(); if (game < 0) continue; }   // wait for the game's check
+        const int32_t nv = (int32_t)std::clamp<long long>((long long)game + b, 0, 1000000);
+        if (nv == v) { g_pts_w[i] = v; continue; }
+        if (ue::mwrite(slot[i], &nv, 4)) { g_pts_w[i] = nv; wrote = true; plog("points: game count " + std::to_string(game) + " + kept " + std::to_string(b) + " -> " + std::to_string(nv)); }
     }
     if (wrote) { pts_save(); g_tree_restore_at = now + 250; }   // a recount: the game may also have dropped spends above its count
     try { tree_tick(pawn, now); } catch (...) {}
@@ -2551,6 +2625,7 @@ static json points_cmd(const json& a) {
                 const long long game = (v == g_pts_w[i]) ? (long long)v - old_b : v;   // the game's count under our value
                 const int nb = (int)std::max<long long>(0, nv - game);
                 g_pts["bonus"][g_pts_key][kN[i]] = nb; g_pts_w[i] = w; pts_save();
+                g_pg_pawn = pawn; g_pg_bonus[i] = nb; if (nb > 0) pool_guard_install();   // guard knows the new amount at once
                 msg += std::string(msg.empty() ? "" : ", ") + "kept +" + std::to_string(nb) + " above your level's " + std::to_string(game);
             }
             msg += std::string(msg.empty() ? "" : ", ") + kN[i] + " " + std::to_string(v) + " -> " + std::to_string(w);
