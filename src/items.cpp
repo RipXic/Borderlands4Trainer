@@ -230,7 +230,7 @@ static void queue(const json& args, const std::string& done) {
 void draw_page(float S) {
     std::lock_guard<std::mutex> lk(g_mtx);
     if (!load_db()) {
-        ImGui::TextWrapped("%s", g_db_msg.c_str());
+        ImGui::TextWrapped("%s", tr_msg(g_db_msg).c_str());
         if (ImGui::Button(g_busy ? "Building..." : "Build item database now") && !g_busy) {
             g_busy = true;
             bg_run([] { json r = dk::cmd("BL.ITEMDB", json::object()); reload_db(); std::lock_guard<std::mutex> lk2(g_mtx); g_busy = false;
@@ -241,9 +241,9 @@ void draw_page(float S) {
     }
     const float w = ImGui::GetContentRegionAvail().x;
     // ---- source
-    ImGui::TextDisabled("Pick an item from your backpack / the ground, or paste a serial (they start with @U).");
+    ImGui::TextDisabled("%s", tr("Pick an item from your backpack / the ground, or paste a serial (they start with @U)."));
     if (ImGui::Button(g_busy ? "Reading..." : "Refresh list")) refresh_list();
-    ImGui::SameLine(); ImGui::TextDisabled("%s", g_list_msg.c_str());
+    ImGui::SameLine(); ImGui::TextDisabled("%s", tr_msg(g_list_msg).c_str());
     if (g_rows.empty() && !g_busy && g_list_msg.empty()) refresh_list();
     ImGui::BeginChild("##items_list", ImVec2(w, S * 150), ImGuiChildFlags_Borders);
     for (int i = 0; i < (int)g_rows.size(); ++i) {
@@ -251,9 +251,9 @@ void draw_page(float S) {
         if (ImGui::Selectable(lab, g_sel == i)) { g_sel = i; open_serial(r.serial, r.where == "backpack"); }
     }
     ImGui::EndChild();
-    ImGui::SetNextItemWidth(w - S * 110); ImGui::InputTextWithHint("##paste", "@Ug...", g_paste, sizeof g_paste); ImGui::SameLine();
-    if (ImGui::Button("Open##paste", ImVec2(S * 100, 0))) { g_sel = -1; open_serial(g_paste, false); }
-    if (!g_have) { if (!g_edit_msg.empty()) ImGui::TextColored(ImVec4(1, .4f, .35f, 1), "%s", g_edit_msg.c_str()); return; }
+    ImGui::SetNextItemWidth(w - S * 110); ImGui::InputTextWithHint("##paste", tr("@Ug..."), g_paste, sizeof g_paste); ImGui::SameLine();
+    if (ImGui::Button(tr_label("Open##paste").c_str(), ImVec2(S * 100, 0))) { g_sel = -1; open_serial(g_paste, false); }
+    if (!g_have) { if (!g_edit_msg.empty()) ImGui::TextColored(ImVec4(1, .4f, .35f, 1), "%s", tr_msg(g_edit_msg).c_str()); return; }
 
     // ---- editor
     ImGui::Separator();
@@ -261,7 +261,7 @@ void draw_page(float S) {
     ImGui::Text("%s", pretty(t, ti).c_str());
     int lv = serial::level(g_item);
     if (lv >= 0) { ImGui::SetNextItemWidth(S * 160); if (ImGui::InputInt("Level", &lv)) { serial::set_level(g_item, lv); edited(); } }
-    else ImGui::TextDisabled("Level: this item has no level field");
+    else ImGui::TextDisabled("%s", tr("Level: this item has no level field"));
     {   const int fp = serial::comp_part(g_item);   // -1: the comp is written by name - no rarity to pick
         if (fp >= 0) { const int c = (int)g_item.toks[fp].idx.v; int r = c >= 95 && c <= 98 ? c - 95 : -1;
             const bool weapon = t && t->name.rfind("Weapon_", 0) == 0;
@@ -270,7 +270,7 @@ void draw_page(float S) {
                     for (int k = 0; k < 4; ++k) if (ImGui::Selectable(kRarity[k], r == k)) { g_item.toks[fp].idx.v = 95 + k; g_item.toks[fp].sub = Tok::Plain; edited(); }
                     ImGui::EndCombo(); } }
         } }
-    ImGui::TextDisabled("Parts - pick another part of the same slot, x removes it");
+    ImGui::TextDisabled("%s", tr("Parts - pick another part of the same slot, x removes it"));
     int remove_tok = -1;
     const int comp_tok = serial::comp_part(g_item);
     for (size_t i = 0; i < g_item.toks.size(); ++i) {
@@ -293,7 +293,7 @@ void draw_page(float S) {
                 }
                 ImGui::EndCombo();
             }
-            ImGui::SameLine(); if (ImGui::Button("x", ImVec2(S * 40, 0))) remove_tok = (int)i;
+            ImGui::SameLine(); if (ImGui::Button(tr_label("x").c_str(), ImVec2(S * 40, 0))) remove_tok = (int)i;
         }
         ImGui::PopID();
     }
@@ -311,14 +311,14 @@ void draw_page(float S) {
     // ---- output
     const std::string ns = serial::encode(g_item);
     ImGui::Separator();
-    ImGui::TextDisabled("New serial");
+    ImGui::TextDisabled("%s", tr("New serial"));
     ImGui::TextWrapped("%s", ns.c_str());
-    if (ImGui::Button("Copy serial")) ImGui::SetClipboardText(ns.c_str());
-    ImGui::SameLine(); if (ImGui::Button("Add to backpack (after restart)")) queue({ {"serial", ns} }, "queued as a new item");
-    if (!g_orig.empty()) { ImGui::SameLine(); if (ImGui::Button("Replace the original (queue)")) queue({ {"op", "replace_item"}, {"old", g_orig}, {"new", ns} }, "queued: replace"); }
-    ImGui::SameLine(); if (ImGui::Button("Reset")) { const std::string src = g_src; open_serial(src, g_src_bag); }
-    if (!g_edit_msg.empty()) ImGui::TextColored(g_edit_ok ? ImVec4(.6f, .9f, .45f, 1) : ImVec4(1, .4f, .35f, 1), "%s", g_edit_msg.c_str());
-    ImGui::TextDisabled("Queued items arrive in your backpack the next time the game starts (Money tab: Apply & restart).");
+    if (ImGui::Button(tr_label("Copy serial").c_str())) ImGui::SetClipboardText(ns.c_str());
+    ImGui::SameLine(); if (ImGui::Button(tr_label("Add to backpack (after restart)").c_str())) queue({ {"serial", ns} }, "queued as a new item");
+    if (!g_orig.empty()) { ImGui::SameLine(); if (ImGui::Button(tr_label("Replace the original (queue)").c_str())) queue({ {"op", "replace_item"}, {"old", g_orig}, {"new", ns} }, "queued: replace"); }
+    ImGui::SameLine(); if (ImGui::Button(tr_label("Reset").c_str())) { const std::string src = g_src; open_serial(src, g_src_bag); }
+    if (!g_edit_msg.empty()) ImGui::TextColored(g_edit_ok ? ImVec4(.6f, .9f, .45f, 1) : ImVec4(1, .4f, .35f, 1), "%s", tr_msg(g_edit_msg).c_str());
+    ImGui::TextDisabled("%s", tr("Queued items arrive in your backpack the next time the game starts (Money tab: Apply & restart)."));
 }
 
 // ------------------------------------------------------------------ the MISSIONS page (read-only log + go to objective markers)
@@ -351,23 +351,23 @@ static void ms_go(const json& args) {
 void draw_missions_page(float S) {
     std::lock_guard<std::mutex> lk(g_ms_mtx);
     static bool first = true; if (first) { first = false; g_ms_busy = false; ms_refresh(); }
-    ImGui::TextDisabled("Read-only: the trainer never changes mission progress. Go takes you to an objective marker - finish it yourself.");
+    ImGui::TextDisabled("%s", tr("Read-only: the trainer never changes mission progress. Go takes you to an objective marker - finish it yourself."));
     if (ImGui::Button(g_ms_busy ? "Working..." : "Refresh")) ms_refresh();
-    ImGui::SameLine(); if (ImGui::Button("Go to nearest marker")) ms_go({ {"v", "nearest"} });
-    ImGui::SameLine(); if (ImGui::Button("Nearest side mission")) ms_go({ {"v", "Secondary"} });
-    ImGui::SameLine(); ImGui::TextDisabled("%s", g_ms_msg.c_str());
+    ImGui::SameLine(); if (ImGui::Button(tr_label("Go to nearest marker").c_str())) ms_go({ {"v", "nearest"} });
+    ImGui::SameLine(); if (ImGui::Button(tr_label("Nearest side mission").c_str())) ms_go({ {"v", "Secondary"} });
+    ImGui::SameLine(); ImGui::TextDisabled("%s", tr_msg(g_ms_msg).c_str());
     ImGui::Separator();
-    ImGui::Text("Objective markers");
+    ImGui::Text("%s", tr("Objective markers"));
     for (auto& m : g_marks) {
         const int i = m.value("i", -1); ImGui::PushID(i);
         std::string cat = m.value("category", std::string("?")); if (cat == "Secondary") cat = "Side"; else if (cat == "None" || cat == "?") cat = "Mission";
         ImGui::Text("%-8s  %6.0f m", cat.c_str(), m.value("dist_m", 0.0));
-        ImGui::SameLine(S * 220); if (ImGui::SmallButton("Go")) ms_go({ {"go", i} });
+        ImGui::SameLine(S * 220); if (ImGui::SmallButton(tr_label("Go").c_str())) ms_go({ {"go", i} });
         ImGui::PopID();
     }
-    if (g_marks.empty()) ImGui::TextDisabled("No markers (load into the game, or track a mission on the map).");
+    if (g_marks.empty()) ImGui::TextDisabled("%s", tr("No markers (load into the game, or track a mission on the map)."));
     ImGui::Separator();
-    ImGui::Text("Mission log  (from the save - updates when the game saves)");
+    ImGui::Text("%s", tr("Mission log  (from the save - updates when the game saves)"));
     for (auto& t : g_log.value("tracked", json::array())) ImGui::TextColored(ImVec4(1, .8f, .25f, 1), "Tracked: %s", nice_mission(t.get<std::string>()).c_str());
     for (auto& set : g_log.value("sets", json::array())) {
         int act = 0, done = 0; for (auto& m : set["missions"]) (m.value("status", std::string()) == "completed" ? done : act)++;
@@ -449,9 +449,9 @@ void draw_enemies_page(float S) {
 
     // ---- crosshair / area
     ImGui::TextColored(gold, "AIM AT AN ENEMY");
-    ImGui::SameLine(); ImGui::TextDisabled("(the one closest to your crosshair, up to 150 m)");
+    ImGui::SameLine(); ImGui::TextDisabled("%s", tr("(the one closest to your crosshair, up to 150 m)"));
     auto act = [&](const char* label, const char* target, const char* action, json v, double radius) {
-        if (ImGui::Button(label)) { json a = { {"target", target}, {"action", action} }; if (!v.is_null()) a["v"] = v; if (radius > 0) a["radius_m"] = radius; en_call("BL.ENEMY", a); }
+        if (ImGui::Button(tr_label(label).c_str())) { json a = { {"target", target}, {"action", action} }; if (!v.is_null()) a["v"] = v; if (radius > 0) a["radius_m"] = radius; en_call("BL.ENEMY", a); }
         ImGui::SameLine();
     };
     ImGui::PushID("aim");
@@ -469,12 +469,12 @@ void draw_enemies_page(float S) {
     act("All Ultimate Badass", "all", "rank", "ultimate", rad); act("Bring all here", "all", "bring", json(), rad); ImGui::NewLine();
     act("Allies back to enemies", "allies", "enemy", json(), rad); act("Kill my allies", "allies", "kill", json(), rad); act("Revive dead enemies", "all", "revive", json(), rad);
     ImGui::NewLine(); ImGui::PopID();
-    ImGui::TextDisabled("%s", en_busy ? "working..." : en_msg.c_str());
+    ImGui::TextDisabled("%s", en_busy ? tr("working...") : tr_msg(en_msg).c_str());
     ImGui::Separator();
 
     // ---- world spawn swap
     ImGui::TextColored(gold, "WORLD SPAWN SWAP");
-    ImGui::TextDisabled("Enemies are replaced the moment they appear in the world (more than 40 m away), so areas are already like this when you arrive.");
+    ImGui::TextDisabled("%s", tr("Enemies are replaced the moment they appear in the world (more than 40 m away), so areas are already like this when you arrive."));
     static int swap_mode = 0; static char swap_v[96] = "";
     static const char* kModes[] = { "Off (the game's own enemies)", "Badass world (each faction's badasses)", "Boss world (replay / rift bosses)",
                                     "One faction everywhere", "Chaos (any enemy, anywhere)", "One character everywhere",
@@ -485,11 +485,11 @@ void draw_enemies_page(float S) {
     static bool swap_dirty = false;
     if (!swap_dirty) { const std::string cur = en_swap.value("mode", std::string("off")); for (int i = 0; i < 11; ++i) if (cur == kModeIds[i]) swap_mode = i; }   // follows the trainer
     ImGui::SetNextItemWidth(S * 420); if (ImGui::Combo("##swapmode", &swap_mode, kModes, 11)) swap_dirty = true;
-    if (swap_mode == 3) { ImGui::SameLine(); ImGui::SetNextItemWidth(S * 220); ImGui::InputTextWithHint("##swapv", "Order, Bandit, Creep, Tediore ...", swap_v, sizeof swap_v); }
+    if (swap_mode == 3) { ImGui::SameLine(); ImGui::SetNextItemWidth(S * 220); ImGui::InputTextWithHint("##swapv", tr("Order, Bandit, Creep, Tediore ..."), swap_v, sizeof swap_v); }
     if (swap_mode == 6) { ImGui::SameLine(); static int who = 0; ImGui::SetNextItemWidth(S * 260);
         if (ImGui::Combo("##terr", &who, "People factions only\0Every faction (creatures too)\0")) {} strcpy_s(swap_v, who ? "all" : "people"); }
-    if (swap_mode == 5) { ImGui::SameLine(); ImGui::SetNextItemWidth(S * 260); ImGui::InputTextWithHint("##swapv", "character (part), e.g. PsychoBadass", swap_v, sizeof swap_v); }
-    ImGui::SameLine(); if (ImGui::Button("Apply##swap")) { swap_dirty = false; en_swap["mode"] = kModeIds[swap_mode]; { std::lock_guard<std::mutex> lk2(g_en_mtx); g_en_swap["mode"] = kModeIds[swap_mode]; } en_call("BL.SPAWN_SWAP", { {"mode", kModeIds[swap_mode]}, {"v", std::string(swap_v)} }, false); }
+    if (swap_mode == 5) { ImGui::SameLine(); ImGui::SetNextItemWidth(S * 260); ImGui::InputTextWithHint("##swapv", tr("character (part), e.g. PsychoBadass"), swap_v, sizeof swap_v); }
+    ImGui::SameLine(); if (ImGui::Button(tr_label("Apply##swap").c_str())) { swap_dirty = false; en_swap["mode"] = kModeIds[swap_mode]; { std::lock_guard<std::mutex> lk2(g_en_mtx); g_en_swap["mode"] = kModeIds[swap_mode]; } en_call("BL.SPAWN_SWAP", { {"mode", kModeIds[swap_mode]}, {"v", std::string(swap_v)} }, false); }
     ImGui::TextDisabled("Now: %s %s  -  %d replaced. Never touches bosses or mission / plot / named enemies.",
         en_swap.value("mode", std::string("off")).c_str(), en_swap.value("v", std::string()).c_str(), en_swap.value("replaced", 0));
     if (en_swap.contains("territory")) { const json& t = en_swap["territory"];
@@ -506,18 +506,18 @@ void draw_enemies_page(float S) {
         if (en_swap.value("mode", std::string()) == "shuffle" && en_swap.contains("shuffle")) {
             std::string m; for (auto& kv : en_swap["shuffle"].items()) { if (!m.empty()) m += ",  "; m += kv.key() + " -> " + kv.value().get<std::string>(); }
             ImGui::TextWrapped("Shuffle: %s", m.c_str());
-            if (ImGui::Button("Reshuffle")) en_call("BL.SPAWN_SWAP", { {"mode", "shuffle"}, {"reshuffle", true} }, false);
+            if (ImGui::Button(tr_label("Reshuffle").c_str())) en_call("BL.SPAWN_SWAP", { {"mode", "shuffle"}, {"reshuffle", true} }, false);
         }
         if (en_swap.value("mode", std::string()) == "conquest") {
             static float rm = -1; if (rm < 0) rm = (float)en_swap.value("raid_minutes", 3.0);
             ImGui::SetNextItemWidth(S * 240);
             if (ImGui::SliderFloat("raid every##rm", &rm, 0.5f, 20.f, "%.1f min")) en_call("BL.SPAWN_SWAP", { {"raid_minutes", rm} }, false);
-            ImGui::SameLine(); if (ImGui::Button("Start a raid now")) en_call("BL.SPAWN_SWAP", { {"raid_now", true} }, false);
-            ImGui::SameLine(); if (ImGui::Button("Give every square back to its natives")) en_call("BL.SPAWN_SWAP", { {"reset_conquest", true} }, false);
+            ImGui::SameLine(); if (ImGui::Button(tr_label("Start a raid now").c_str())) en_call("BL.SPAWN_SWAP", { {"raid_now", true} }, false);
+            ImGui::SameLine(); if (ImGui::Button(tr_label("Give every square back to its natives").c_str())) en_call("BL.SPAWN_SWAP", { {"reset_conquest", true} }, false);
             ImGui::SameLine(); ImGui::TextDisabled("%d raid(s) going on", en_swap.value("raids", 0));
             const json lg = en_swap.value("log", json::array());
             for (int i = (int)lg.size() - 1, shown = 0; i >= 0 && shown < 6; --i, ++shown) ImGui::BulletText("%s", lg[i].value("text", std::string()).c_str());
-            ImGui::TextDisabled("Raids pick a camp 60-200 m from you. Wipe out the defenders = the square changes hands for good (saved). Turn on Invisible (F4) to watch.");
+            ImGui::TextDisabled("%s", tr("Raids pick a camp 60-200 m from you. Wipe out the defenders = the square changes hands for good (saved). Turn on Invisible (F4) to watch."));
         }
     }
     ImGui::Separator();
@@ -525,8 +525,8 @@ void draw_enemies_page(float S) {
     // ---- nearby list
     ImGui::TextColored(gold, "NEARBY (150 m)"); ImGui::SameLine(); ImGui::TextDisabled("%d", (int)en_list.size());
     if (ImGui::BeginTable("##enl", 7, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_ScrollY, ImVec2(0, S * 260))) {
-        ImGui::TableSetupColumn("Enemy", ImGuiTableColumnFlags_WidthStretch); ImGui::TableSetupColumn("Faction"); ImGui::TableSetupColumn("Rank");
-        ImGui::TableSetupColumn("Lvl"); ImGui::TableSetupColumn("Health"); ImGui::TableSetupColumn("m"); ImGui::TableSetupColumn("");
+        ImGui::TableSetupColumn(tr("Enemy"), ImGuiTableColumnFlags_WidthStretch); ImGui::TableSetupColumn(tr("Faction")); ImGui::TableSetupColumn(tr("Rank"));
+        ImGui::TableSetupColumn(tr("Lvl")); ImGui::TableSetupColumn(tr("Health")); ImGui::TableSetupColumn(tr("m")); ImGui::TableSetupColumn(tr(""));
         ImGui::TableHeadersRow();
         for (auto& e : en_list) {
             const std::string addr = e.value("addr", std::string()); ImGui::PushID(addr.c_str()); ImGui::TableNextRow();
@@ -541,7 +541,7 @@ void draw_enemies_page(float S) {
             ImGui::TableNextColumn();
             auto b = [&](const char* l, const char* a, json v) { if (ImGui::SmallButton(l)) { json q = { {"target", addr}, {"action", a} }; if (!v.is_null()) q["v"] = v; en_call("BL.ENEMY", q); } ImGui::SameLine(); };
             b("Kill", "kill", json()); b(ally ? "Enemy" : "Ally", ally ? "enemy" : "ally", json()); b("Go", "goto", json()); b("Bring", "bring", json()); b("Arm", "weapon", -1);
-            if (ImGui::SmallButton("More")) ImGui::OpenPopup("more");
+            if (ImGui::SmallButton(tr_label("More").c_str())) ImGui::OpenPopup("more");
             if (ImGui::BeginPopup("more")) {
                 for (int i = 0; i < 7; ++i) if (ImGui::MenuItem((std::string("Rank: ") + kRankNames[i]).c_str())) en_call("BL.ENEMY", { {"target", addr}, {"action", "rank"}, {"v", kRanks[i]} });
                 ImGui::Separator();
@@ -550,10 +550,10 @@ void draw_enemies_page(float S) {
                 for (double hx : { 0.25, 2.0, 5.0, 20.0 }) { char t[32]; sprintf_s(t, "Health x%g", hx); if (ImGui::MenuItem(t)) en_call("BL.ENEMY", { {"target", addr}, {"action", "health"}, {"v", hx} }); }
                 for (double dx : { 0.1, 3.0 }) { char t[32]; sprintf_s(t, "Damage x%g", dx); if (ImGui::MenuItem(t)) en_call("BL.ENEMY", { {"target", addr}, {"action", "damage"}, {"v", dx} }); }
                 ImGui::Separator();
-                if (ImGui::MenuItem("Freeze")) en_call("BL.ENEMY", { {"target", addr}, {"action", "freeze"} });
-                if (ImGui::MenuItem("Unfreeze")) en_call("BL.ENEMY", { {"target", addr}, {"action", "unfreeze"} });
-                if (ImGui::MenuItem("Drop its loot now")) en_call("BL.ENEMY", { {"target", addr}, {"action", "loot"} });
-                if (ImGui::MenuItem("Yeet")) en_call("BL.ENEMY", { {"target", addr}, {"action", "launch"}, {"v", 3000} });
+                if (ImGui::MenuItem(tr_label("Freeze").c_str())) en_call("BL.ENEMY", { {"target", addr}, {"action", "freeze"} });
+                if (ImGui::MenuItem(tr_label("Unfreeze").c_str())) en_call("BL.ENEMY", { {"target", addr}, {"action", "unfreeze"} });
+                if (ImGui::MenuItem(tr_label("Drop its loot now").c_str())) en_call("BL.ENEMY", { {"target", addr}, {"action", "loot"} });
+                if (ImGui::MenuItem(tr_label("Yeet").c_str())) en_call("BL.ENEMY", { {"target", addr}, {"action", "launch"}, {"v", 3000} });
                 ImGui::EndPopup();
             }
             ImGui::PopID();
@@ -567,11 +567,11 @@ void draw_enemies_page(float S) {
     static char filt[64] = ""; static int kind = 0, count = 1, rank = 0, arm = 0; static bool as_ally = false; static float scale = 1.f, hpx = 1.f;
     static const char* kKinds[] = { "Enemies", "Bosses", "Mini bosses", "Rift bosses", "Badass", "Loot creatures", "Turrets", "Everything (incl. NPC / parts)" };
     static const char* kKindIds[] = { "regular", "boss", "mini boss", "rift boss", "badass", "loot creature", "turret", "" };
-    ImGui::SetNextItemWidth(S * 220); ImGui::InputTextWithHint("##filt", "search (psycho, earl, order...)", filt, sizeof filt);
+    ImGui::SetNextItemWidth(S * 220); ImGui::InputTextWithHint("##filt", tr("search (psycho, earl, order...)"), filt, sizeof filt);
     ImGui::SameLine(); ImGui::SetNextItemWidth(S * 200); ImGui::Combo("##kind", &kind, kKinds, 8);
     ImGui::SameLine(); ImGui::SetNextItemWidth(S * 110); ImGui::SliderInt("##cnt", &count, 1, 10, "x%d");
-    ImGui::SameLine(); ImGui::Checkbox("as allies", &as_ally);
-    ImGui::SameLine(); if (ImGui::Button("Random boss!")) en_call("BL.ENEMY_SPAWN", { {"name", "random_boss"}, {"ally", as_ally} });
+    ImGui::SameLine(); ImGui::Checkbox(tr_label("as allies").c_str(), &as_ally);
+    ImGui::SameLine(); if (ImGui::Button(tr_label("Random boss!").c_str())) en_call("BL.ENEMY_SPAWN", { {"name", "random_boss"}, {"ally", as_ally} });
     ImGui::SetNextItemWidth(S * 200); ImGui::Combo("rank##sr", &rank, "Their own\0Elite\0Badass\0Super Badass\0Ultimate Badass\0Mini boss\0Boss\0");
     ImGui::SameLine(); ImGui::SetNextItemWidth(S * 160); ImGui::SliderFloat("size##ss", &scale, 0.3f, 4.f, "x%.1f");
     ImGui::SameLine(); ImGui::SetNextItemWidth(S * 160); ImGui::SliderFloat("health##sh", &hpx, 0.1f, 20.f, "x%.1f");
@@ -584,7 +584,7 @@ void draw_enemies_page(float S) {
     };
     std::string f = filt; for (auto& c : f) c = (char)tolower((unsigned char)c);
     if (ImGui::BeginTable("##cat", 4, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_ScrollY, ImVec2(0, S * 300))) {
-        ImGui::TableSetupColumn("Character", ImGuiTableColumnFlags_WidthStretch); ImGui::TableSetupColumn("Faction"); ImGui::TableSetupColumn("Kind"); ImGui::TableSetupColumn("");
+        ImGui::TableSetupColumn(tr("Character"), ImGuiTableColumnFlags_WidthStretch); ImGui::TableSetupColumn(tr("Faction")); ImGui::TableSetupColumn(tr("Kind")); ImGui::TableSetupColumn(tr(""));
         ImGui::TableHeadersRow(); int shown = 0;
         for (auto& e : *en_cat) {
             const std::string k = e.value("kind", std::string()), n = e.value("name", std::string());
@@ -597,7 +597,7 @@ void draw_enemies_page(float S) {
             if (ImGui::IsItemHovered()) { const std::string var = e.value("variant", std::string()); ImGui::SetTooltip("%s%s%s%s", n.c_str(), var.empty() ? "" : "  (", var.c_str(), var.empty() ? "" : ")"); }
             ImGui::TableNextColumn(); ImGui::TextUnformatted(e.value("faction", std::string()).c_str());
             ImGui::TableNextColumn(); ImGui::TextUnformatted(k.c_str());
-            ImGui::TableNextColumn(); if (ImGui::SmallButton("Spawn")) spawn(n);
+            ImGui::TableNextColumn(); if (ImGui::SmallButton(tr_label("Spawn").c_str())) spawn(n);
             ImGui::PopID();
         }
         ImGui::EndTable();
@@ -627,18 +627,18 @@ void draw_places_page(float S) {
     std::vector<std::string> cn = { "All" }; for (auto& c : cats) cn.push_back(c.get<std::string>());
     std::string items; for (auto& c : cn) { items += c; items.push_back('\0'); } items.push_back('\0');
     ImGui::SetNextItemWidth(S * 300); ImGui::Combo("##plcat", &cat, items.c_str());
-    ImGui::SameLine(); ImGui::SetNextItemWidth(S * 260); ImGui::InputTextWithHint("##plf", "search (boss, silo, bar, drill...)", filt, sizeof filt);
+    ImGui::SameLine(); ImGui::SetNextItemWidth(S * 260); ImGui::InputTextWithHint("##plf", tr("search (boss, silo, bar, drill...)"), filt, sizeof filt);
     ImGui::SameLine();
-    if (ImGui::Button("Random boss room")) {
+    if (ImGui::Button(tr_label("Random boss room").c_str())) {
         std::vector<const json*> b; for (auto& p : places) if (p.value("category", std::string()) == "Boss rooms & arenas") b.push_back(&p);
         if (!b.empty()) { const json& p = *b[(size_t)(GetTickCount64() / 7) % b.size()]; pl_go(p.value("name", std::string()), p.value("label", std::string())); }
     }
-    ImGui::TextDisabled("%s", busy ? "travelling..." : msg.c_str());
-    ImGui::TextDisabled("Mission arenas may start that mission's scene - use them when you want a replay. Some spots unlock their area for the map as you arrive.");
+    ImGui::TextDisabled("%s", busy ? tr("travelling...") : tr_msg(msg).c_str());
+    ImGui::TextDisabled("%s", tr("Mission arenas may start that mission's scene - use them when you want a replay. Some spots unlock their area for the map as you arrive."));
     std::string f = filt; for (auto& c : f) c = (char)tolower((unsigned char)c);
     const std::string want = cat > 0 && cat < (int)cn.size() ? cn[cat] : "";
     if (ImGui::BeginTable("##pl", 4, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_ScrollY, ImVec2(0, S * 640))) {
-        ImGui::TableSetupColumn("Place", ImGuiTableColumnFlags_WidthStretch); ImGui::TableSetupColumn("Region"); ImGui::TableSetupColumn("Category"); ImGui::TableSetupColumn("");
+        ImGui::TableSetupColumn(tr("Place"), ImGuiTableColumnFlags_WidthStretch); ImGui::TableSetupColumn(tr("Region")); ImGui::TableSetupColumn(tr("Category")); ImGui::TableSetupColumn(tr(""));
         ImGui::TableHeadersRow();
         for (auto& p : places) {
             const std::string c = p.value("category", std::string()), l = p.value("label", std::string()), n = p.value("name", std::string());
@@ -648,7 +648,7 @@ void draw_places_page(float S) {
             ImGui::TableNextColumn(); ImGui::TextUnformatted(l.c_str()); if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", n.c_str());
             ImGui::TableNextColumn(); ImGui::TextUnformatted(p.value("region", std::string()).c_str());
             ImGui::TableNextColumn(); ImGui::TextDisabled("%s", c.c_str());
-            ImGui::TableNextColumn(); if (ImGui::SmallButton("Go")) pl_go(n, l);
+            ImGui::TableNextColumn(); if (ImGui::SmallButton(tr_label("Go").c_str())) pl_go(n, l);
             ImGui::PopID();
         }
         ImGui::EndTable();
@@ -872,7 +872,7 @@ static void gm_part_tooltip(const Part* q) {   // call right after the Selectabl
                             std::lock_guard<std::mutex> lk(g_mtx); gm::tip_busy.erase(addr);
                             gm::tip[addr] = r.value("ok", false) ? gm_perk_text(r["data"]) : std::string("(could not read this part)"); },
                    [addr] { std::lock_guard<std::mutex> lk(g_mtx); gm::tip_busy.erase(addr); }); }
-        ImGui::SetTooltip("reading...");
+        ImGui::SetTooltip("%s", tr("reading..."));
     } else ImGui::SetTooltip("%s", it->second.c_str());
 }
 static void gm_fetch_values() {
@@ -904,18 +904,18 @@ static void gm_value_row(const std::string& label, const json& src, const Disp& 
     ImGui::PushID(key.c_str());
     ImGui::TextUnformatted(label.c_str()); ImGui::SameLine(S * 300); ImGui::SetNextItemWidth(S * 140);
     ImGui::InputDouble("##v", &gm::ed[key], 0, 0, dsp.percent ? "%.1f %%" : "%.3f");
-    ImGui::SameLine(); if (ImGui::SmallButton("Set")) gm_set_value(src, game_of(gm::ed[key], dsp, raw));
+    ImGui::SameLine(); if (ImGui::SmallButton(tr_label("Set").c_str())) gm_set_value(src, game_of(gm::ed[key], dsp, raw));
     ImGui::SameLine(); ImGui::TextDisabled("now %s (game value %g)   [%s / %s / %s]", shown_text(raw, dsp).c_str(), raw, src.value("table", "").c_str(), src.value("row", "").c_str(), src.value("column", "").c_str());
     ImGui::PopID();
 }
 static void gm_draw_info(float S) {
     const ImVec4 gold(1, .82f, .2f, 1);
     ImGui::Indent(S * 20);
-    if (gm::info_busy) ImGui::TextDisabled("reading the part...");
-    if (!gm::info_msg.empty()) ImGui::TextDisabled("%s", gm::info_msg.c_str());
+    if (gm::info_busy) ImGui::TextDisabled("%s", tr("reading the part..."));
+    if (!gm::info_msg.empty()) ImGui::TextDisabled("%s", tr_msg(gm::info_msg).c_str());
     if (gm::info.is_object()) {
         const json perks = gm::info.value("perks", json::array());
-        if (perks.empty()) ImGui::TextDisabled("No perk text on this part.");
+        if (perks.empty()) ImGui::TextDisabled("%s", tr("No perk text on this part."));
         for (auto& pk : perks) {
             std::string text = pk.value("text", std::string());
             const json args = pk.value("args", json::object());   // kept: looping over a temporary's items() read freed memory
@@ -931,7 +931,7 @@ static void gm_draw_info(float S) {
         if (!eff.empty() && ImGui::TreeNode("##eff", "Stat effects (%d)", (int)eff.size())) {
             for (auto& e : eff) gm_value_row(e.value("attribute", std::string()) + " (" + e.value("how", std::string()) + ")", e.value("source", json()), Disp(), S);
             ImGui::TreePop(); }
-        ImGui::TextDisabled("Numbers belong to the part type: changing one changes every gun with this part.");
+        ImGui::TextDisabled("%s", tr("Numbers belong to the part type: changing one changes every gun with this part."));
     }
     ImGui::Unindent(S * 20);
 }
@@ -939,11 +939,11 @@ void draw_gearmaker_page(float S) {
     std::lock_guard<std::mutex> lk(g_mtx);
     const ImVec4 gold(1, .82f, .2f, 1), red(1, .45f, .35f, 1), green(.45f, 1, .55f, 1);
     ImGui::TextColored(gold, "GEAR MAKER"); ImGui::SameLine();
-    ImGui::TextDisabled("Pick an item you own, then swap or add parts from ANY manufacturer - the look of one, the functions of another.");
+    ImGui::TextDisabled("%s", tr("Pick an item you own, then swap or add parts from ANY manufacturer - the look of one, the functions of another."));
     if (!load_db()) { ImGui::TextWrapped("%s - open the Items tab once to build it.", g_db_msg.c_str()); return; }
     const float w = ImGui::GetContentRegionAvail().x;
     if (ImGui::Button(g_busy ? "Reading..." : "Refresh my items")) refresh_list();
-    ImGui::SameLine(); ImGui::TextDisabled("%s", g_list_msg.c_str());
+    ImGui::SameLine(); ImGui::TextDisabled("%s", tr_msg(g_list_msg).c_str());
     if (g_rows.empty() && !g_busy && g_list_msg.empty()) refresh_list();
     if (gm::sel_row >= (int)g_rows.size() || (gm::sel_row >= 0 && g_rows[gm::sel_row].serial != gm::src)) gm::sel_row = -1;   // the list was read again
     ImGui::BeginChild("##gm_list", ImVec2(w, S * 130), ImGuiChildFlags_Borders);
@@ -972,7 +972,7 @@ void draw_gearmaker_page(float S) {
             ImGui::EndCombo(); }
         ImGui::SameLine(); ImGui::SetNextItemWidth(S * 130); ImGui::Combo("##sr", &s_rar, rnames, 4);
         ImGui::SameLine(); ImGui::SetNextItemWidth(S * 110); if (ImGui::InputInt("lvl##sl", &s_lvl)) s_lvl = std::clamp(s_lvl, 1, 60);
-        ImGui::SameLine(); if (ImGui::Button("Start") && !lists.empty()) gm_new(lists[s_maker], s_rar, s_lvl);
+        ImGui::SameLine(); if (ImGui::Button(tr_label("Start").c_str()) && !lists.empty()) gm_new(lists[s_maker], s_rar, s_lvl);
         {   // ---- any legendary of this gun type, also the ones no loot pool drops (boss drops)
             static int s_leg = 0;
             const json& L = leg_recipes();
@@ -990,7 +990,7 @@ void draw_gearmaker_page(float S) {
                 static char flt[96] = {};   // type to narrow the list (every word must appear); Enter takes the first match
                 if (ImGui::IsWindowAppearing()) { flt[0] = 0; ImGui::SetKeyboardFocusHere(); }
                 ImGui::SetNextItemWidth(-1);
-                const bool enter = ImGui::InputTextWithHint("##lgf", "Type to search...", flt, sizeof flt, ImGuiInputTextFlags_EnterReturnsTrue);
+                const bool enter = ImGui::InputTextWithHint("##lgf", tr("Type to search..."), flt, sizeof flt, ImGuiInputTextFlags_EnterReturnsTrue);
                 ImGui::Separator();
                 auto match = [&](const std::string& lab) { std::string l = lab, q = flt; for (auto& c : l) c = (char)tolower((unsigned char)c); for (auto& c : q) c = (char)tolower((unsigned char)c);
                     size_t i = 0; while (i < q.size()) { size_t j = q.find(' ', i); const std::string w = q.substr(i, j == std::string::npos ? std::string::npos : j - i);
@@ -998,22 +998,22 @@ void draw_gearmaker_page(float S) {
                 int first = -1;
                 for (int i = 0; i < (int)legs.size(); ++i) { if (flt[0] && !match(legs[i].label)) continue; if (first < 0) first = i;
                     if (ImGui::Selectable((legs[i].label + "##lg" + std::to_string(i)).c_str(), i == s_leg)) s_leg = i; }
-                if (first < 0) ImGui::TextDisabled("No match");
+                if (first < 0) ImGui::TextDisabled("%s", tr("No match"));
                 if (enter && first >= 0) { s_leg = first; ImGui::CloseCurrentPopup(); }
                 ImGui::EndCombo(); }
             ImGui::SameLine(); ImGui::TextDisabled("lvl %d", s_lvl);
-            ImGui::SameLine(); if (ImGui::Button("Start legendary") && !legs.empty()) gm_new_legendary(legs[s_leg].list, *legs[s_leg].rec, s_lvl);
-            ImGui::TextDisabled("Includes boss-only legendaries the Builder cannot drop. Pick the gun type above.");
+            ImGui::SameLine(); if (ImGui::Button(tr_label("Start legendary").c_str()) && !legs.empty()) gm_new_legendary(legs[s_leg].list, *legs[s_leg].rec, s_lvl);
+            ImGui::TextDisabled("%s", tr("Includes boss-only legendaries the Builder cannot drop. Pick the gun type above."));
         }
     }
-    if (!gm::have) { if (!gm::msg.empty()) ImGui::TextColored(red, "%s", gm::msg.c_str()); else ImGui::TextDisabled("Choose the item to start from (its body sets the look)."); return; }
+    if (!gm::have) { if (!gm::msg.empty()) ImGui::TextColored(red, "%s", tr_msg(gm::msg).c_str()); else ImGui::TextDisabled("%s", tr("Choose the item to start from (its body sets the look).")); return; }
 
     ImGui::Separator();
     const Type* own = type_of(gm::own);
     ImGui::TextColored(gold, "%s", pretty(own, gm::own).c_str()); ImGui::SameLine();
     if (gm::level_ok) { ImGui::SetNextItemWidth(S * 140); if (ImGui::InputInt("Level##gm", &gm::level)) gm::level = std::clamp(gm::level, 1, 60); }
-    else ImGui::TextDisabled("no level on this item");
-    ImGui::SameLine(); ImGui::TextDisabled("(higher than your level = you can carry it but not use it yet)");
+    else ImGui::TextDisabled("%s", tr("no level on this item"));
+    ImGui::SameLine(); ImGui::TextDisabled("%s", tr("(higher than your level = you can carry it but not use it yet)"));
 
     // ---- parts
     ImGui::BeginChild("##gm_parts", ImVec2(w, S * 260), ImGuiChildFlags_Borders);
@@ -1029,9 +1029,9 @@ void draw_gearmaker_page(float S) {
         const std::string wn = gm_warning(g);
         ImGui::SameLine(w - S * 240);
         if (p && !p->addr.empty()) { if (ImGui::SmallButton(gm::info_i == i ? "hide" : "Perks")) { if (gm::info_i == i) gm::info_i = -1; else { gm::info_i = i; gm::info = json(); gm_fetch_info(p->addr); } } }
-        else ImGui::TextDisabled("     ");
+        else ImGui::TextDisabled("%s", tr("     "));
         ImGui::SameLine(); if (ImGui::SmallButton(gm::swap_i == i ? "close" : "Swap")) { gm::swap_i = gm::swap_i == i ? -1 : i; gm::swap_list = -1; }
-        ImGui::SameLine(); if (ImGui::SmallButton("Remove")) remove_at = i;
+        ImGui::SameLine(); if (ImGui::SmallButton(tr_label("Remove").c_str())) remove_at = i;
         if (!wn.empty()) { ImGui::TextColored(red, "      ! %s", wn.c_str()); }
         if (gm::swap_i == i) {   // same slot, any list
             const std::string sl = gm_slot(p); auto lists = gm_lists_with_slot(sl);
@@ -1056,20 +1056,20 @@ void draw_gearmaker_page(float S) {
     ImGui::EndChild();
 
     // ---- the value edits that stay (BL.VALUES)
-    if (ImGui::CollapsingHeader("Edited values (kept after a restart)")) {
+    if (ImGui::CollapsingHeader(tr_label("Edited values (kept after a restart)").c_str())) {
         static bool asked = false; if (!asked && !gm::values_busy) { asked = true; gm_fetch_values(); }
-        if (ImGui::SmallButton("Refresh")) gm_fetch_values();
-        if (gm::values.empty()) ImGui::TextDisabled("Nothing changed yet - open a part's Perks and set a number.");
+        if (ImGui::SmallButton(tr_label("Refresh").c_str())) gm_fetch_values();
+        if (gm::values.empty()) ImGui::TextDisabled("%s", tr("Nothing changed yet - open a part's Perks and set a number."));
         int reset_i = -1;
         for (int k = 0; k < (int)gm::values.size(); ++k) { const json& e = gm::values[k]; ImGui::PushID(k + 9000);
             ImGui::Text("%s / %s / %s:  %s  (was %s)", e.value("table", e.value("name", std::string())).c_str(), e.value("row", std::string()).c_str(),
                         e.value("column", e.value("field", std::string())).c_str(), e.value("value", json()).dump().c_str(), e.value("orig", json()).dump().c_str());
-            ImGui::SameLine(); if (ImGui::SmallButton("Reset")) reset_i = k; ImGui::PopID(); }
+            ImGui::SameLine(); if (ImGui::SmallButton(tr_label("Reset").c_str())) reset_i = k; ImGui::PopID(); }
         if (reset_i >= 0) { const int ri = reset_i; bg_run([ri] { dk::cmd("BL.VALUE_RESET", { {"index", ri} }); std::lock_guard<std::mutex> lk(g_mtx); gm_fetch_values(); if (!gm::info_addr.empty()) gm_fetch_info(gm::info_addr); }, [] {}); }
     }
     // ---- add a part from any list
     ImGui::TextColored(gold, "Customize"); ImGui::SameLine();
-    ImGui::TextDisabled("pick a feature, then a part below - one-per-slot parts (barrel, magazine, grip, alt fire, element...) replace the old one");
+    ImGui::TextDisabled("%s", tr("pick a feature, then a part below - one-per-slot parts (barrel, magazine, grip, alt fire, element...) replace the old one"));
     if (gm::add_list < 0) gm::add_list = gm::own;
     {
         auto has_slot = [](int li, const char* sl) { const Type* t = type_of(li); if (!t) return false; for (auto& q : t->parts) if (gm_slot(&q) == sl) return true; return false; };
@@ -1083,14 +1083,14 @@ void draw_gearmaker_page(float S) {
         auto row = [&](const char* title, std::initializer_list<SC> sc) {
             bool any = false; for (auto& c : sc) if (c.list >= 0 && has_slot(c.list, c.slot)) any = true;
             if (!any) return;
-            ImGui::TextDisabled("%-12s", title); float x = S * 110; const float maxw = w - S * 10;
+            ImGui::TextDisabled("%-12s", tr(title)); float x = S * 110; const float maxw = w - S * 10;
             for (auto& c : sc) {
                 if (c.list < 0 || !has_slot(c.list, c.slot)) continue;
-                const float bw = ImGui::CalcTextSize(c.label).x + S * 16;
+                const float bw = ImGui::CalcTextSize(tr(c.label)).x + S * 16;
                 if (x + bw < maxw) ImGui::SameLine(); else { x = S * 110; ImGui::Dummy(ImVec2(S * 100, 0)); ImGui::SameLine(); }
                 const bool on_now = gm::add_list == c.list && gm::add_slot == c.slot;
                 if (on_now) ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(.55f, .42f, .1f, 1));
-                if (ImGui::Button(c.label)) { gm::add_list = c.list; gm::add_slot = c.slot; }
+                if (ImGui::Button(tr_label(c.label).c_str())) { gm::add_list = c.list; gm::add_slot = c.slot; }
                 if (on_now) ImGui::PopStyleColor();
                 x += bw + S * 8;
             }
@@ -1113,7 +1113,7 @@ void draw_gearmaker_page(float S) {
                              { "Stats 3", enh ? 247 : -1, "stat_group3" }, { "Firmware", enh ? 247 : -1, "firmware" } });
         if (!gun && !gren && !shield && !enh) row("Perks", { { "Firmware perk", 244, "firmware" } });
     }
-    ImGui::TextDisabled("Any list / slot:");
+    ImGui::TextDisabled("%s", tr("Any list / slot:"));
     ImGui::SetNextItemWidth(S * 360);
     if (ImGui::BeginCombo("list##add", gm_list_name(gm::add_list).c_str())) {
         for (auto& [li, t] : types_now()) { if (t.parts.empty()) continue; if (ImGui::Selectable(gm_list_name(li).c_str(), li == gm::add_list)) { gm::add_list = li; gm::add_slot.clear(); } }
@@ -1148,10 +1148,10 @@ void draw_gearmaker_page(float S) {
     std::string ser, txt; const bool okb = gm_build(ser, txt);
     if (!okb) { ImGui::TextColored(red, "This combination does not encode - undo the last change."); return; }
     ImGui::TextDisabled("%s", txt.c_str());
-    if (ImGui::Button("Add to backpack (after restart)")) { json r = dk::cmd("BL.SAVE_QUEUE", { {"serial", ser} }); gm::msg_ok = r.value("ok", false);
+    if (ImGui::Button(tr_label("Add to backpack (after restart)").c_str())) { json r = dk::cmd("BL.SAVE_QUEUE", { {"serial", ser} }); gm::msg_ok = r.value("ok", false);
         gm::msg = gm::msg_ok ? "Queued as a new item - it arrives when the game restarts." : r.value("message", std::string("failed")); }
     if (!gm::orig.empty()) { ImGui::SameLine();
-        if (ImGui::Button("Replace the original (after restart)")) { json r = dk::cmd("BL.SAVE_QUEUE", { {"op", "replace_item"}, {"old", gm::orig}, {"new", ser} });
+        if (ImGui::Button(tr_label("Replace the original (after restart)").c_str())) { json r = dk::cmd("BL.SAVE_QUEUE", { {"op", "replace_item"}, {"old", gm::orig}, {"new", ser} });
             gm::msg_ok = r.value("ok", false); gm::msg = gm::msg_ok ? "Queued: the original becomes this one on the next start." : r.value("message", std::string("failed")); } }
     ImGui::SameLine();
     const bool armed = GetTickCount64() - gm::restart_arm < 5000;
@@ -1164,8 +1164,8 @@ void draw_gearmaker_page(float S) {
                           gm::msg = gm::msg_ok ? std::string("Restarting - the game saves, closes and starts again with your gear.") : "No restart: " + r.value("message", std::string("failed")); },
                      [] { std::lock_guard<std::mutex> lk2(g_mtx); gm::msg_ok = false; gm::msg = "The restart could not be started."; }); }
     }
-    ImGui::SameLine(); if (ImGui::Button("Copy serial")) ImGui::SetClipboardText(ser.c_str());
-    if (!gm::msg.empty()) ImGui::TextColored(gm::msg_ok ? green : red, "%s", gm::msg.c_str());
-    ImGui::TextDisabled("Your save is backed up before every change (save_backups folder). Keep a free backpack slot for each new item.");
+    ImGui::SameLine(); if (ImGui::Button(tr_label("Copy serial").c_str())) ImGui::SetClipboardText(ser.c_str());
+    if (!gm::msg.empty()) ImGui::TextColored(gm::msg_ok ? green : red, "%s", tr_msg(gm::msg).c_str());
+    ImGui::TextDisabled("%s", tr("Your save is backed up before every change (save_backups folder). Keep a free backpack slot for each new item."));
 }
 } // namespace wb::items

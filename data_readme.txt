@@ -21,7 +21,11 @@ Files the trainer writes, all inside this folder:
   logs\crashes\          the log of every game session that ended unexpectedly (kept)
   logs\reports\          trainer reports (Settings > Support > Create trainer report)
   data\                  options you switched on, edited values, positions
-  settings.json          panel hotkey, trainer hotkeys, scale, look
+  settings.json          panel hotkey, trainer hotkeys, scale, look, language, trainer on/off
+
+The lang folder holds the translations (Settings > Language). They are plain text files: fix or add
+one as lang\README.txt explains. The included languages are machine-made drafts.
+Settings > Trainer > "Trainer on" switches every option and trainer hotkey off in one click (and back on).
   save_backups\          a copy of your save before every save-editor change
 
 Something not working? In the trainer open Settings > Support > "Create trainer report" and

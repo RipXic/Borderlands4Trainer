@@ -9,7 +9,8 @@
 #include <string>
 #include <algorithm>
 
-namespace wb { extern float g_ui_scale; extern ImFont* g_font_bold; extern ImFont* g_font_title; }
+namespace wb { extern float g_ui_scale; extern ImFont* g_font_bold; extern ImFont* g_font_title;
+               const char* tr(const char* s); std::string tr_label(const char* s); std::string upper_utf8(const std::string& s); }
 
 namespace wb::ui {
 
@@ -39,14 +40,14 @@ inline void tile_bg(ImDrawList* dl, ImVec2 p, ImVec2 q, bool hov) {
 // Page / section title: big bone caps + a gold rule (bright first part, faint rest).
 inline void page_title(const char* text, const char* sub = nullptr) {
     if (g_font_title) ImGui::PushFont(g_font_title);
-    ImGui::PushStyleColor(ImGuiCol_Text, rgbv(kBone)); ImGui::TextUnformatted(text); ImGui::PopStyleColor();
+    ImGui::PushStyleColor(ImGuiCol_Text, rgbv(kBone)); ImGui::TextUnformatted(tr(text)); ImGui::PopStyleColor();
     if (g_font_title) ImGui::PopFont();
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImVec2 c = ImGui::GetCursorScreenPos(); const float w = ImGui::GetContentRegionAvail().x;
     dl->AddLine(c, ImVec2(c.x + std::min(S(150), w), c.y), rgb(kGold), S(1.5f));
     dl->AddLine(ImVec2(c.x + std::min(S(150), w), c.y), ImVec2(c.x + w, c.y), rgb(kGold, .25f), 1.f);
     ImGui::Dummy(ImVec2(0, S(4)));
-    if (sub) { ImGui::PushStyleColor(ImGuiCol_Text, rgbv(kDim)); ImGui::TextUnformatted(sub); ImGui::PopStyleColor(); }
+    if (sub) { ImGui::PushStyleColor(ImGuiCol_Text, rgbv(kDim)); ImGui::TextUnformatted(tr(sub)); ImGui::PopStyleColor(); }
 }
 // Faint full-width gold rule.
 inline void gold_rule(float alpha = .25f) {
@@ -153,7 +154,7 @@ inline void chip_wrap(const char* next_label) {
 inline bool button_fill(const char* label, uint32_t col, uint32_t col_hi, float w = -1, float h = 0) {
     ImGui::PushStyleColor(ImGuiCol_Button, rgbv(col)); ImGui::PushStyleColor(ImGuiCol_ButtonHovered, rgbv(col_hi));
     ImGui::PushStyleColor(ImGuiCol_ButtonActive, rgbv(col)); ImGui::PushStyleColor(ImGuiCol_Text, rgbv(kGoldHi));
-    const bool r = ImGui::Button(label, ImVec2(w, h > 0 ? h : ImGui::GetFrameHeight() + S(6)));
+    const bool r = ImGui::Button(tr_label(label).c_str(), ImVec2(w, h > 0 ? h : ImGui::GetFrameHeight() + S(6)));
     ImGui::PopStyleColor(4);
     ImGui::GetWindowDrawList()->AddRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), rgb(kGold, ImGui::IsItemHovered() ? .7f : .35f), S(2));
     return r;
@@ -162,7 +163,7 @@ inline bool primary(const char* label, float w = -1, float h = 0) { return butto
 inline bool danger(const char* label, float w = -1, float h = 0) { return button_fill(label, 0x4A1A16, 0x6A241E, w, h); }
 inline bool ghost(const char* label, float w = 0, float h = 0) {
     ImGui::PushStyleColor(ImGuiCol_Button, rgbv(kCard)); ImGui::PushStyleColor(ImGuiCol_ButtonHovered, rgbv(kCardHi));
-    const bool r = ImGui::Button(label, ImVec2(w, h)); ImGui::PopStyleColor(2); return r;
+    const bool r = ImGui::Button(tr_label(label).c_str(), ImVec2(w, h)); ImGui::PopStyleColor(2); return r;
 }
 
 // - [ value ] +   stepper. Returns true on change.
@@ -183,7 +184,7 @@ inline bool stepper(const char* id, long long* v, long long mn, long long mx, fl
 // Small caps label in the accent color (section label inside a card)
 inline void label(const char* text, uint32_t col = kDim) {
     ImGui::PushStyleColor(ImGuiCol_Text, rgbv(col));
-    std::string up = text; std::transform(up.begin(), up.end(), up.begin(), ::toupper);
+    const std::string up = upper_utf8(tr(text));
     ImGui::TextUnformatted(up.c_str());
     ImGui::PopStyleColor();
 }

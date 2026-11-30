@@ -184,6 +184,11 @@ static int64_t enqueue(json r, const std::string& coalesce_id = std::string()) {
     return s;
 }
 static void send_set(Item& it, const json& v) {
+    if (g_settings.paused) {   // master switch: nothing is switched on while the trainer is paused
+        if (v.is_boolean()) it.on = !v.get<bool>();
+        it.result = "Trainer paused - switch it on in Settings > Trainer"; it.result_ok = false; it.result_at = GetTickCount64();
+        set_status(it.result, false); return;
+    }
     { const ULONGLONG now = GetTickCount64();
       if (now - it.last_vlog > 5000 || v.is_boolean()) { it.last_vlog = now; log("[option] %s = %s", it.label.c_str(), v.dump().substr(0, 80).c_str()); } }
     it.last_seq = enqueue({ {"op", "set"}, {"id", it.id}, {"v", v} }, it.id);
@@ -209,25 +214,25 @@ static bool has_words(const std::string& label, const char* q) {
     return true;
 }
 static void choice_combo(Item& it, const char* cur, ImGuiComboFlags flags) {
-    if (!ImGui::BeginCombo("##c", cur, flags)) return;
+    if (!ImGui::BeginCombo("##c", tr(cur), flags)) return;
     const bool search = it.options.size() > 12 || it.free_text;
     bool enter = false;
     if (search) {
         if (ImGui::IsWindowAppearing()) { it.filter[0] = 0; ImGui::SetKeyboardFocusHere(); }
         ImGui::SetNextItemWidth(-1);
-        enter = ImGui::InputTextWithHint("##flt", it.free_text ? "Type to search, Enter = use these words" : "Type to search...",
+        enter = ImGui::InputTextWithHint("##flt", tr(it.free_text ? "Type to search, Enter = use these words" : "Type to search..."),
                                          it.filter, sizeof it.filter, ImGuiInputTextFlags_EnterReturnsTrue);
         ImGui::Separator();
     }
     int first = -1, shown = 0;
     for (int k = 0; k < (int)it.options.size(); ++k) {
-        if (search && it.filter[0] && !has_words(it.options[k].first, it.filter)) continue;
+        if (search && it.filter[0] && !has_words(it.options[k].first, it.filter) && !has_words(tr(it.options[k].first), it.filter)) continue;
         if (first < 0) first = k; ++shown;
         const bool sel = k == it.choice;
-        if (ImGui::Selectable((it.options[k].first + "##o" + std::to_string(k)).c_str(), sel)) { send_choice(it, k); it.filter[0] = 0; }
+        if (ImGui::Selectable((tr(it.options[k].first) + "##o" + std::to_string(k)).c_str(), sel)) { send_choice(it, k); it.filter[0] = 0; }
         if (sel && !it.filter[0]) ImGui::SetItemDefaultFocus();
     }
-    if (search && shown == 0) ImGui::TextDisabled(it.free_text ? "No match - Enter sends what you typed" : "No match");
+    if (search && shown == 0) ImGui::TextDisabled("%s", tr(it.free_text ? "No match - Enter sends what you typed" : "No match"));
     if (enter) {
         if (first >= 0 && it.filter[0]) send_choice(it, first);
         else if (it.free_text && it.filter[0]) send_set(it, std::string(it.filter));
@@ -246,6 +251,10 @@ static bool option_is(const std::string& opt, const json& v) {
     return false;
 }
 static bool send_click(Item& it, bool confirmed) {
+    if (g_settings.paused) {
+        it.result = "Trainer paused - switch it on in Settings > Trainer"; it.result_ok = false; it.result_at = GetTickCount64();
+        set_status(it.result, false); return false;
+    }
     if (!lua_online()) {
         it.result = "not sent - " LINK_OFF; it.result_ok = false; it.result_at = GetTickCount64(); it.waiting = false;
         return false;
@@ -499,7 +508,7 @@ static void section_header(const char* name) {
     ImGui::Dummy(ImVec2(0, 4));
     ImGui::PushFont(g_font_bold);
     ImGui::PushStyleColor(ImGuiCol_Text, ui::rgbv(ui::kGoldHi));
-    std::string up = name; std::transform(up.begin(), up.end(), up.begin(), ::toupper);
+    const std::string up = upper_utf8(tr(name));
     ImGui::TextUnformatted(up.c_str());
     ImGui::PopStyleColor(); ImGui::PopFont();
     ImVec2 p = ImGui::GetCursorScreenPos();
@@ -510,8 +519,8 @@ static void section_header(const char* name) {
 
 static bool matches(const Item& it) {
     if (!g_search[0]) return true;
-    std::string a = it.label + " " + it.desc + " " + it.id, b = g_search;
-    std::transform(a.begin(), a.end(), a.begin(), ::tolower); std::transform(b.begin(), b.end(), b.begin(), ::tolower);
+    // English and the chosen language both match
+    const std::string a = lower_utf8(it.label + " " + it.desc + " " + it.id + " " + tr(it.label) + " " + tr(it.desc)), b = lower_utf8(g_search);
     return a.find(b) != std::string::npos;
 }
 
@@ -524,7 +533,8 @@ static std::string slider_fmt(double step) {
 static void text_dim(const std::string& s, uint32_t col = ui::kDim) {
     ImGui::PushStyleColor(ImGuiCol_Text, ui::rgbv(col));
     ImGui::PushTextWrapPos(ImGui::GetWindowContentRegionMax().x - S(10));
-    ImGui::TextUnformatted(s.c_str());
+    const std::string t = tr_msg(s);
+    ImGui::TextUnformatted(t.c_str());
     ImGui::PopTextWrapPos(); ImGui::PopStyleColor();
 }
 
@@ -575,7 +585,7 @@ static void text(ImDrawList* dl, ImFont* f, ImVec2 a, ImVec2 b, ImU32 col, const
     dl->AddText(f, fs, p, col, s);
 }
 static ImU32 rgb_(uint32_t c, float a = 1.f) { return IM_COL32((c >> 16) & 255, (c >> 8) & 255, c & 255, (int)(a * 255)); }
-static std::string upper(std::string s) { std::transform(s.begin(), s.end(), s.begin(), ::toupper); return s; }
+static std::string upper(const std::string& s) { return upper_utf8(s); }
 // a plate button (button / tab / badge pieces): returns true when clicked
 static bool plate_button(const char* id, const char* piece, const char* label, ImVec2 sz, ImU32 txt, ImFont* f) {
     const ImVec2 p = ImGui::GetCursorScreenPos();
@@ -616,8 +626,8 @@ static void draw_item(Item& it) {
                  : it.type == "button" ? S(130.f)
                  : it.type == "slider" || it.type == "input" || it.type == "choice" ? std::min(S(320.f), avail * 0.5f) : 0.f;
     ImGui::AlignTextToFramePadding();
-    ImGui::TextUnformatted(it.label.c_str());
-    if (!it.desc.empty() && ImGui::IsItemHovered()) ImGui::SetTooltip("%s", it.desc.c_str());
+    ImGui::TextUnformatted(tr(it.label.c_str()));
+    if (!it.desc.empty() && ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr(it.desc.c_str()));
     bool active_mark = false;
 
     if (it.type == "choice") {
@@ -642,7 +652,7 @@ static void draw_item(Item& it) {
         const bool act = ImGui::IsItemActive();
         if (act) g_drag_id = it.id;
         if (ImGui::IsItemClicked(ImGuiMouseButton_Right)) { it.val = it.has_off ? it.offv : it.defv; it.dirty = true; it.last_edit = 0; }
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s%sRight-click: back to %g%s", it.desc.c_str(), it.desc.empty() ? "" : "\n", it.has_off ? it.offv : it.defv, it.has_off ? " (off)" : "");
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s%s%s %g%s", tr(it.desc.c_str()), it.desc.empty() ? "" : "\n", tr("Right-click: back to"), it.has_off ? it.offv : it.defv, it.has_off ? tr(" (off)") : "");
         if (it.dirty && (!act || now - it.last_edit >= 250)) { send_set(it, it.val); it.dirty = false; }
         active_mark = it.has_off && std::fabs(it.val - it.offv) > 1e-9;
     } else if (it.type == "button") {
@@ -651,7 +661,7 @@ static void draw_item(Item& it) {
         const std::string cap = (arming ? std::string("CONFIRM?") : it.button) + "###b";
         const bool pressed = it.danger ? ui::danger(cap.c_str(), ctrl_w, ImGui::GetFrameHeight())
                                        : ui::primary(cap.c_str(), ctrl_w, ImGui::GetFrameHeight());
-        if (it.danger && ImGui::IsItemHovered()) ImGui::SetTooltip(arming ? "Click again to confirm" : "Needs a second click within 4 s");
+        if (it.danger && ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr(arming ? "Click again to confirm" : "Needs a second click within 4 s"));
         if (pressed) {
             if (!it.danger) send_click(it, false);
             else if (arming) { it.confirm_until = 0; send_click(it, true); }
@@ -701,7 +711,7 @@ static void section(const char* name) {
     ImGui::Dummy(ImVec2(0, 6 * K));
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImVec2 p = ImGui::GetCursorScreenPos(); const float w = ImGui::GetContentRegionAvail().x;
-    const std::string up = upper(name);
+    const std::string up = upper(tr(name));
     ImGui::PushFont(g_font_skin); const ImVec2 ts = ImGui::CalcTextSize(up.c_str()); ImGui::PopFont();
     text(dl, g_font_skin, p, ImVec2(p.x + ts.x, p.y + ts.y), rgb_(kYellow), up.c_str(), 0.f);
     const float y = p.y + ts.y * .55f;
@@ -757,13 +767,13 @@ static void draw_item_skin(Item& it) {
         ctrl_l = a.x; lit = it.on;
     } else if (it.type == "button") {
         const bool arming = it.danger && now < it.confirm_until;
-        const std::string cap = upper(arming ? std::string("CONFIRM?") : it.button);
+        const std::string cap = upper(tr(arming ? std::string("CONFIRM?") : it.button));
         ImGui::PushFont(g_font_skin); const float tw = ImGui::CalcTextSize(cap.c_str()).x; ImGui::PopFont();
         const ImVec2 bs(std::max(150 * K, tw + 48 * K), size("button").y * .95f);
         ctrl_l = cr - bs.x;
         ImGui::SetCursorScreenPos(ImVec2(ctrl_l, p0.y + (rowh - bs.y) * .5f));
         const bool pressed = plate_button("##b", "button", cap.c_str(), bs, rgb_(arming ? 0xA01010 : kInkT), g_font_skin);
-        if (it.danger && ImGui::IsItemHovered()) ImGui::SetTooltip(arming ? "Click again to confirm" : "Needs a second click within 4 s");
+        if (it.danger && ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr(arming ? "Click again to confirm" : "Needs a second click within 4 s"));
         if (pressed) {
             if (!it.danger) send_click(it, false);
             else if (arming) { it.confirm_until = 0; send_click(it, true); }
@@ -808,13 +818,13 @@ static void draw_item_skin(Item& it) {
             const bool act = ImGui::IsItemActive();
             if (act) g_drag_id = it.id;
             if (ImGui::IsItemClicked(ImGuiMouseButton_Right)) { it.val = it.has_off ? it.offv : it.defv; it.dirty = true; it.last_edit = 0; }
-            if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s%sRight-click: back to %g%s", it.desc.c_str(), it.desc.empty() ? "" : "\n", it.has_off ? it.offv : it.defv, it.has_off ? " (off)" : "");
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s%s%s %g%s", tr(it.desc.c_str()), it.desc.empty() ? "" : "\n", tr("Right-click: back to"), it.has_off ? it.offv : it.defv, it.has_off ? tr(" (off)") : "");
             if (it.dirty && (!act || now - it.last_edit >= 250)) { send_set(it, it.val); it.dirty = false; }
             lit = it.has_off && std::fabs(it.val - it.offv) > 1e-9;
         } else {
             const bool enter = ImGui::InputText("##t", it.input, sizeof it.input, ImGuiInputTextFlags_EnterReturnsTrue);
             ImGui::SetCursorScreenPos(ImVec2(b.x + 8 * K, p0.y + (rowh - size("button").y * .95f) * .5f));
-            if (plate_button("##go", "button", "GO", ImVec2(go - 8 * K, size("button").y * .95f), rgb_(kInkT), g_font_skin) || enter) send_set(it, std::string(it.input));
+            if (plate_button("##go", "button", tr("GO"), ImVec2(go - 8 * K, size("button").y * .95f), rgb_(kInkT), g_font_skin) || enter) send_set(it, std::string(it.input));
         }
         ImGui::PopStyleVar(); ImGui::PopStyleColor(8);
     }
@@ -823,10 +833,11 @@ static void draw_item_skin(Item& it) {
     {   const ImVec2 la(p0.x + 26 * K, p0.y), lb(ctrl_l - 12 * K, p1.y);
         std::string label = it.label;
         if (!it.hotkey.empty()) { const size_t br = label.find('['); if (br != std::string::npos) { label.resize(br); while (!label.empty() && label.back() == ' ') label.pop_back(); } }
+        label = tr(label);
         std::string sub;
-        if (it.waiting && it.type != "choice" && it.type != "slider") sub = online ? "sending..." : "queued";
-        else if (it.result_at && now - it.result_at < 8000 && !it.result_ok) sub = "! " + it.result;
-        else if (it.result_at && now - it.result_at < 4000 && it.type == "button") sub = "> " + it.result;
+        if (it.waiting && it.type != "choice" && it.type != "slider") sub = tr(online ? "sending..." : "queued");
+        else if (it.result_at && now - it.result_at < 8000 && !it.result_ok) sub = "! " + tr_msg(it.result);
+        else if (it.result_at && now - it.result_at < 4000 && it.type == "button") sub = "> " + tr_msg(it.result);
         dl->PushClipRect(la, lb, true);
         if (sub.empty()) text(dl, g_font_skin, la, lb, rgb_(lit ? kYellow : kWhite), (jnum(g_lay, "row_upper", 1) != 0 ? upper(label) : label).c_str(), 0.f);
         else {
@@ -835,14 +846,14 @@ static void draw_item_skin(Item& it) {
             text(dl, g_font_body, ImVec2(la.x, mid), ImVec2(lb.x, p1.y - 6 * K), rgb_(it.result_ok ? 0x9FD86A : 0xFF6A5A), sub.c_str(), 0.f);
         }
         dl->PopClipRect();
-        if (!it.desc.empty() && ImGui::IsMouseHoveringRect(la, lb) && it.type != "slider") ImGui::SetTooltip("%s", it.desc.c_str()); }
+        if (!it.desc.empty() && ImGui::IsMouseHoveringRect(la, lb) && it.type != "slider") ImGui::SetTooltip("%s", tr(it.desc.c_str())); }
 
     ImGui::SetCursorScreenPos(ImVec2(p0.x, p1.y + 8 * K));
     ImGui::Dummy(ImVec2(0, 0));
 }
 
 static void kv_row(const char* k, const std::string& v) {
-    ImGui::TextUnformatted(k); ImGui::SameLine(S(190)); ImGui::TextDisabled("%s", v.c_str());
+    ImGui::TextUnformatted(tr(k)); ImGui::SameLine(S(190)); ImGui::TextDisabled("%s", tr_msg(v).c_str());
 }
 
 
@@ -925,9 +936,9 @@ static void draw_feature_hotkeys(float bh) {
     for (size_t i = 0; i < rows.size(); ++i) {
         const Row& r = rows[i]; const int p = feature_key(r.def);
         ImGui::PushID((int)i);
-        ImGui::AlignTextToFramePadding(); ImGui::TextUnformatted(r.label.c_str());
-        ImGui::SameLine(S(300)); ImGui::TextUnformatted(p ? hotkey_short(hotkey_unpack(p)).c_str() : "Off");
-        if (feature_key_changed(r.def)) { ImGui::SameLine(); text_dim("(default " + r.def + ")"); }
+        ImGui::AlignTextToFramePadding(); ImGui::TextUnformatted(tr(r.label.c_str()));
+        ImGui::SameLine(S(300)); ImGui::TextUnformatted(p ? hotkey_short(hotkey_unpack(p)).c_str() : tr("Off"));
+        if (feature_key_changed(r.def)) { ImGui::SameLine(); text_dim("(" + std::string(tr("default")) + " " + r.def + ")"); }
         ImGui::SameLine(S(520));
         const bool busy = g_capturing && g_cap_target == r.def;
         if (busy) { if (ui::danger("Cancel", S(110), bh)) capture_cancel("Cancelled - hotkey unchanged"); }
@@ -954,6 +965,40 @@ static void draw_feature_hotkeys(float bh) {
 
 static void draw_settings_tab() {
     const float bh = ImGui::GetFrameHeight() + S(4);
+    // master switch (1.1.9): pause = every option and stat change off (remembered), trainer hotkeys ignored
+    section_header("Trainer");
+    {   ImGui::AlignTextToFramePadding();
+        ImGui::TextUnformatted(tr("Trainer on"));
+        ImGui::SameLine(S(190));
+        bool on = !g_settings.paused;
+        if (toggle_switch("##trainer_on", &on)) {
+            g_settings.paused = !on;
+            enqueue({ {"op", "pause"}, {"on", g_settings.paused} });
+            settings_commit(g_settings.paused ? "Trainer paused - every option is off and the trainer hotkeys do nothing"
+                                              : "Trainer on - your options are switched on again");
+        }
+        text_dim(g_settings.paused ? "Paused: every option and stat change is off and the trainer hotkeys do nothing. Switch it on to get them back."
+                                   : "Switch it off to pause the trainer: every option and stat change goes off and the trainer hotkeys stop. "
+                                     "Switching it on again turns your options back on.", g_settings.paused ? ui::kAmber : ui::kDim); }
+
+    // languages (ported from the Shadow of War trainer): lang\<code>.json, chosen here, saved in settings.json
+    section_header("Language");
+    {   const std::vector<LangInfo> ls = lang_list(); const std::string cur = lang_code();
+        std::string shown = "English"; for (auto& l : ls) if (l.code == cur) shown = l.name;
+        ImGui::AlignTextToFramePadding(); ImGui::TextUnformatted(tr("Language")); ImGui::SameLine(S(190));
+        ImGui::SetNextItemWidth(std::min(S(260.f), ImGui::GetContentRegionAvail().x));
+        if (ImGui::BeginCombo("##lang", shown.c_str())) {
+            for (auto& l : ls) if (ImGui::Selectable((l.name + "##" + l.code).c_str(), l.code == cur) && l.code != cur) {
+                g_settings.language = l.code; lang_request(l.code); settings_commit("Language: " + l.name); }
+            ImGui::EndCombo();
+        }
+        ImGui::SameLine();
+        if (ui::primary("Reload languages##lgr", S(190), bh)) lang_reload();
+        text_dim("Translations are text files in the trainer's lang folder - anyone can fix or add one (see README.txt there). "
+                 "The included languages are machine-made drafts; corrections are welcome on Nexus or Discord.", ui::kDim);
+        if (ui::primary("Open lang folder##lgf", S(190), bh)) { const std::string ld = g_cfg.root + "\\lang"; CreateDirectoryA(ld.c_str(), nullptr);
+            ShellExecuteA(nullptr, "open", ld.c_str(), nullptr, nullptr, SW_SHOWNORMAL); } }
+
     section_header("Panel hotkey");
     kv_row("Keyboard", hotkey_name(g_settings.hotkey));
     if (g_capturing && g_cap_target.empty()) {
@@ -972,7 +1017,7 @@ static void draw_settings_tab() {
 
     section_header("Display");
     ImGui::AlignTextToFramePadding();
-    ImGui::TextUnformatted("Panel scale");
+    ImGui::TextUnformatted(tr("Panel scale"));
     ImGui::SameLine(S(190));
     ImGui::SetNextItemWidth(std::min(S(320.f), ImGui::GetContentRegionAvail().x));
     float v = g_scale_edit > 0 ? g_scale_edit : g_settings.ui_scale;
@@ -982,13 +1027,13 @@ static void draw_settings_tab() {
         g_settings.ui_scale = std::clamp(g_scale_edit, 0.75f, 1.5f); g_scale_edit = -1.f;
         char b[64]; sprintf_s(b, "Panel scale %.2fx", g_settings.ui_scale); settings_commit(b);
     }
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Applies when you let go. Right-click: back to 1.00x");
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Applies when you let go. Right-click: back to 1.00x"));
     {   ImGui::AlignTextToFramePadding();
-        ImGui::TextUnformatted("Classic look");
+        ImGui::TextUnformatted(tr("Classic look"));
         ImGui::SameLine(S(190));
         bool cl = sk::g_classic;
         if (toggle_switch("##classic", &cl)) { sk::g_classic = cl; sk::g_loaded = false; }
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Off: the Borderlands skin (bin\\skin). On: the plain panel. Toggling also reloads skin.json."); }
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Off: the Borderlands skin. On: the plain panel.")); }
 
 
     section_header("Crash logs");
@@ -1019,7 +1064,7 @@ static void draw_settings_tab() {
                  "lists any errors and crashes, and says whether the problem is the trainer or something else. Your user name "
                  "and folders are removed. Load your character first for a complete report.", ui::kDim);
         ImGui::Dummy(ImVec2(0, S(2)));
-        if (rep_busy == 1) ImGui::TextDisabled("Making the trainer report...");
+        if (rep_busy == 1) ImGui::TextDisabled("%s", tr("Making the trainer report..."));
         else if (ui::primary("Create trainer report##rep", S(230), bh)) {
             rep_busy = 1;
             std::thread([] {
@@ -1408,9 +1453,9 @@ static void draw_frag_slot(Frag& f, int si, bool online) {
         if (ImGui::BeginCombo("##tag", preview.c_str(), ImGuiComboFlags_HeightLarge)) {
             if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
             ImGui::SetNextItemWidth(-1);
-            ImGui::InputTextWithHint("##flt", "Filter...", u.filter, sizeof u.filter);
+            ImGui::InputTextWithHint("##flt", tr("Filter..."), u.filter, sizeof u.filter);
             const std::string fl = lower(u.filter);
-            if (ImGui::Selectable("(keep current)", u.sel < 0)) u.sel = -1;
+            if (ImGui::Selectable(tr_label("(keep current)").c_str(), u.sel < 0)) u.sel = -1;
             for (int i = 0; i < (int)u.opts.size(); ++i) {
                 const std::string lab = opt_label(i);
                 if (!fl.empty() && lower(u.opts[i]).find(fl) == std::string::npos && lower(lab).find(fl) == std::string::npos) continue;
@@ -1428,7 +1473,7 @@ static void draw_frag_slot(Frag& f, int si, bool online) {
         ImGui::EndDisabled();
         ImGui::SameLine();
         ImGui::BeginDisabled(!online || busy_opts);
-        if (ImGui::SmallButton("refresh")) { u.loaded = false; fetch_frag_options(f.handle, si); }
+        if (ImGui::SmallButton(tr_label("refresh").c_str())) { u.loaded = false; fetch_frag_options(f.handle, si); }
         ImGui::EndDisabled();
         if (busy_opts) loading_line("Options");
         else if (u.loaded && u.opts.empty()) text_dim("No options from the game for this slot", ui::kAmber);
@@ -1438,8 +1483,8 @@ static void draw_frag_slot(Frag& f, int si, bool online) {
         ImGui::Combo("##rar", &u.rarity, kRar, 5);
         // divine: does not stick on fragments
         ImGui::SameLine(0, S(16));
-        ImGui::BeginDisabled(true); bool dv = s.divine; ImGui::Checkbox("Divine", &dv); ImGui::EndDisabled();
-        ImGui::SameLine(); ImGui::TextDisabled("(does not stick on fragments)");
+        ImGui::BeginDisabled(true); bool dv = s.divine; ImGui::Checkbox(tr_label("Divine").c_str(), &dv); ImGui::EndDisabled();
+        ImGui::SameLine(); ImGui::TextDisabled("%s", tr("(does not stick on fragments)"));
         // apply
         ImGui::Dummy(ImVec2(0, S(2)));
         ImGui::BeginDisabled(!online || busy_apply || busy_opts);
@@ -1529,7 +1574,7 @@ static void draw_affix(Gear& g, int ai, bool online) {
         ImGui::SetNextItemWidth(S(220));
         ImGui::SliderFloat("##q", &u.quality, 0.f, 10.f, "%.1f");
         if (ImGui::IsItemClicked(ImGuiMouseButton_Right)) u.quality = 5.f;
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Quality passed to the game's reroll generator (0..10). Right-click: 5");
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Quality passed to the game's reroll generator (0..10). Right-click: 5"));
         // pick any attribute the game allows on this slot
         ImGui::AlignTextToFramePadding(); ImGui::TextUnformatted("Attribute"); ImGui::SameLine(S(80));
         ImGui::SetNextItemWidth(std::min(S(300), ImGui::GetContentRegionAvail().x - S(200)));
@@ -1549,14 +1594,14 @@ static void draw_affix(Gear& g, int ai, bool online) {
         }
         ImGui::EndDisabled();
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-            ImGui::SetTooltip("Every attribute the game allows on this slot. The range is the normal roll range for this item level.");
+            ImGui::SetTooltip("%s", tr("Every attribute the game allows on this slot. The range is the normal roll range for this item level."));
         ImGui::SameLine(0, S(10));
         ImGui::BeginDisabled(!online || u.attr_sel < 0 || busy_any);
         if (ui::primary(busy_pick ? "ROLLING...###pick" : "GET THIS AFFIX###pick", S(170), ImGui::GetFrameHeight()))
             pick_gear_attr(g.handle, ai, u.attrs[u.attr_sel].attr, u.quality);
         ImGui::EndDisabled();
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-            ImGui::SetTooltip("Rolls the game's own generator until it offers this attribute (up to 150 rolls, free)");
+            ImGui::SetTooltip("%s", tr("Rolls the game's own generator until it offers this attribute (up to 150 rolls, free)"));
         // or a plain random roll
         ImGui::Dummy(ImVec2(0, 0)); ImGui::SameLine(S(80));
         ImGui::BeginDisabled(!online || busy_any);
@@ -1576,9 +1621,9 @@ static void draw_affix(Gear& g, int ai, bool online) {
             ImGui::AlignTextToFramePadding(); ImGui::TextUnformatted("Value"); ImGui::SameLine(S(80));
             ImGui::SetNextItemWidth(S(160));
             ImGui::InputDouble("##val", &u.value, 0, 0, "%.3f");
-            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Prefilled with the option's value; any number works (e.g. 500)");
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Prefilled with the option's value; any number works (e.g. 500)"));
             ImGui::SameLine(0, S(16));
-            ImGui::Checkbox("Divine", &u.divine);
+            ImGui::Checkbox(tr_label("Divine").c_str(), &u.divine);
             ImGui::SameLine(0, S(16));
             ImGui::EndDisabled();
             ImGui::BeginDisabled(!online || u.sel < 0 || busy_any);
@@ -1733,12 +1778,12 @@ static void draw_ravenous(Gear& g, bool online) {
             if (ImGui::Selectable(affix_label(g, i).c_str(), g_rav.slot == i)) { g_rav.slot = i; g_rav.offer.clear(); g_rav.osel = -1; g_rav.offered = false; g_rav.eat_arm = false; }
         ImGui::EndCombo();
     }
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Which of this weapon's affixes the devoured item replaces");
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Which of this weapon's affixes the devoured item replaces"));
     ImGui::Dummy(ImVec2(0, 0)); ImGui::SameLine(S(80));
     ImGui::BeginDisabled(!online || !food || call_busy(g_rav.offer_seq) || call_busy(g_rav.eat_seq));
     if (ui::primary(call_busy(g_rav.offer_seq) ? "ASKING...###ravo" : "SEE NEW AFFIX###ravo", S(170), bh)) rav_offer(g.handle);
     ImGui::EndDisabled();
-    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("Asks the game which affix this item would give (nothing is eaten yet)");
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("%s", tr("Asks the game which affix this item would give (nothing is eaten yet)"));
     if (!g_rav.offer.empty()) {
         for (int i = 0; i < (int)g_rav.offer.size(); ++i) {
             const Affix& o = g_rav.offer[i]; char lab[300];
@@ -1859,7 +1904,7 @@ static void draw_talents(bool online) {
         ImGui::SameLine(ImGui::GetContentRegionMax().x - S(54) * (nr + 1));
         const bool off_sel = t.extra == 0;
         if (off_sel) ImGui::BeginDisabled();
-        if (ImGui::Button("OFF", ImVec2(S(50), 0)) && online) set_talent(t.tag, 0);
+        if (ImGui::Button(tr_label("OFF").c_str(), ImVec2(S(50), 0)) && online) set_talent(t.tag, 0);
         if (off_sel) ImGui::EndDisabled();
         for (int k = 0; k < nr && k < 5; ++k) {
             ImGui::SameLine(0, S(4));
@@ -1926,7 +1971,7 @@ static void panel_draw_skin(bool* visible, bool online, bool dev) {
         draw(dl, "winbtns", a, ImVec2(a.x + s.x, a.y + s.y));
         ImGui::SetCursorScreenPos(a);
         if (ImGui::InvisibleButton("##close", ImVec2(std::max(s.x, 1.f), std::max(s.y, 1.f)))) *visible = false;
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Hide (%s)", hotkey_name(g_settings.hotkey).c_str()); }
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s (%s)", tr("Hide"), hotkey_name(g_settings.hotkey).c_str()); }
 
     const int ntab = (int)g_tabs.size(), kBridge = ntab + 1, kSettings = ntab + 2;
     std::vector<int> pages;
@@ -1962,7 +2007,8 @@ static void panel_draw_skin(bool* visible, bool online, bool dev) {
         const ImVec2 o = ImGui::GetCursorScreenPos();          // moves with the scroll position
         for (int k = 0; k < n; ++k) {
             const int i = pages[k]; const bool sel = g_tab == i;
-            const std::string name = upper(i < ntab ? g_tabs[i].name : i == kBridge ? "Bridge" : "Settings");
+            const std::string name_en = upper(i < ntab ? g_tabs[i].name : i == kBridge ? "Bridge" : "Settings");
+            const std::string name = upper(tr(i < ntab ? g_tabs[i].name : i == kBridge ? "Bridge" : "Settings"));
             const ImVec2 ts = sel ? ImVec2(act_w, std::max(act_h * f, 1.f)) : ImVec2(tab_w, std::max(th, 1.f));
             const ImVec2 a(o.x, o.y + k * step + (sel ? (th - ts.y) * .5f : 0.f));
             ImGui::SetCursorScreenPos(a);
@@ -1976,7 +2022,7 @@ static void panel_draw_skin(bool* visible, bool online, bool dev) {
             if (jnum(g_lay, "tab_icons", 0) != 0) {   // tab icon by page name (white glyph + alpha, tinted here)
                 static const std::map<std::string, const char*> kIco = { {"PLAYER", "ico_player"}, {"COMBAT", "ico_weapons"}, {"LOOT", "ico_inventory"},
                     {"BUILDER", "ico_weapons"}, {"WORLD", "ico_world"}, {"MOVEMENT", "ico_teleport"}, {"DIFFICULTY", "ico_weapons"}, {"ENEMIES", "ico_player"}, {"PLACES", "ico_teleport"}, {"CAMERA", "ico_world"} };
-                auto ic = kIco.find(name);
+                auto ic = kIco.find(name_en);
                 const float isz = std::min(ts.y - 14 * K, 58 * K);
                 if (ic != kIco.end() && isz > 0) draw(tdl, ic->second, ImVec2(a.x + 18 * K, a.y + (ts.y - isz) * .5f), ImVec2(a.x + 18 * K + isz, a.y + (ts.y + isz) * .5f),
                                                       sel ? rgb_(kInkT) : rgb_(0xF2E6C8));
@@ -1991,7 +2037,7 @@ static void panel_draw_skin(bool* visible, bool online, bool dev) {
     // header bar: page title + search
     const float hx = wp.x + L("header_x", 330), hy = fy + L("header_y", 95), hh = size("header_bar").y;
     float hx1 = fx1 - L("header_right", 40);
-    {   const std::string title = upper(g_tab < ntab ? g_tabs[g_tab].name : g_tab == kBridge ? "Bridge" : "Settings");
+    {   const std::string title = upper(tr(g_tab < ntab ? g_tabs[g_tab].name : g_tab == kBridge ? "Bridge" : "Settings"));
         const bool natural = jnum(g_lay, "header_natural", 0) != 0;   // gold: a fixed tab ("TRAINER" plate) that only grows for long titles
         const float strip = hh * (float)jnum(g_lay, "header_strip", .68);
         const float tx = natural ? L("header_text_x", 48) : 34 * K;
@@ -2007,7 +2053,7 @@ static void panel_draw_skin(bool* visible, bool online, bool dev) {
             ImGui::SetCursorScreenPos(ImVec2(sx, hy + 2 * K + (strip - ImGui::GetFrameHeight()) * .5f));
             ImGui::SetNextItemWidth(sw);
             ImGui::PushStyleColor(ImGuiCol_FrameBg, IM_COL32(20, 18, 16, 210)); ImGui::PushStyleColor(ImGuiCol_Text, rgb_(kWhite));
-            ImGui::InputTextWithHint("##search", "Search...", g_search, sizeof g_search);
+            ImGui::InputTextWithHint("##search", tr("Search..."), g_search, sizeof g_search);
             ImGui::PopStyleColor(2); ImGui::PopStyleVar();
         } }
 
@@ -2040,13 +2086,13 @@ static void panel_draw_skin(bool* visible, bool online, bool dev) {
 
     // status display (state + last action) and version plate, both baked into the bottom band
     {   const ImVec2 a(wp.x + L("status_text_x", 425), fy1 - L("status_text_y0", 112)), b(fx1 - L("status_text_right_from_right", 406) - 10 * K, fy1 - L("status_text_y1", 62));
-        const char* t = online ? "TRAINER ACTIVE" : "WAITING FOR GAME";
+        const std::string t_s = upper(tr(g_settings.paused ? "TRAINER PAUSED" : online ? "TRAINER ACTIVE" : "WAITING FOR GAME")); const char* t = t_s.c_str();
         ImGui::PushFont(g_font_skin); const float tw = ImGui::CalcTextSize(t).x * 1.2f; ImGui::PopFont();
-        text(dl, g_font_skin, a, b, rgb_(online ? 0x6CFF46 : kGrey), t, 0.f, true, 1.2f);
+        text(dl, g_font_skin, a, b, rgb_(g_settings.paused ? 0xFFB02E : online ? 0x6CFF46 : kGrey), t, 0.f, true, 1.2f);
         if (!g_status.empty() && GetTickCount64() - g_status_at < 15000) {
             const ImVec2 sa(a.x + tw + 30 * K, a.y);
             dl->PushClipRect(sa, b, true);
-            text(dl, g_font_body, sa, b, rgb_(g_status_ok ? 0xC9D9C0 : 0xFF6A5A), g_status.c_str(), 0.f);
+            text(dl, g_font_body, sa, b, rgb_(g_status_ok ? 0xC9D9C0 : 0xFF6A5A), tr_msg(g_status).c_str(), 0.f);
             dl->PopClipRect();
         } }
     {   const ImVec2 a(fx1 - L("version_x0_from_right", 262), fy1 - L("version_y0", 106)), b(fx1 - L("version_x1_from_right", 112), fy1 - L("version_y1", 56));
@@ -2090,7 +2136,7 @@ void panel_draw(bool* visible) {
         ui::pill(("Zone  " + (zone.empty() ? std::string("-") : zone)).c_str(), ui::kCyan);
     }
     ImGui::SameLine(ImGui::GetWindowContentRegionMax().x - S(28));
-    if (ImGui::Button("X", ImVec2(S(28), 0))) *visible = false;
+    if (ImGui::Button(tr_label("X").c_str(), ImVec2(S(28), 0))) *visible = false;
     ImGui::Dummy(ImVec2(0, 2));
 
     const int ntab = (int)g_tabs.size(), kEditor = ntab, kBridge = ntab + 1, kSettings = ntab + 2, kTalents = ntab + 3;
@@ -2124,7 +2170,7 @@ void panel_draw(bool* visible) {
                        nd->AddRectFilled(p, ImVec2(p.x + S(3), p.y + h), ui::rgb(ui::kGold));
                        ui::gold_frame(nd, p, ImVec2(p.x + w - 1, p.y + h - 1), 1.f, .55f); }
             else if (hov) nd->AddRectFilled(p, ImVec2(p.x + w, p.y + h), ui::rgb(0xFFFFFF, .04f));
-            std::string up = name; std::transform(up.begin(), up.end(), up.begin(), ::toupper);
+            const std::string up = upper_utf8(tr(name));
             const ImVec2 ts = ImGui::CalcTextSize(up.c_str());
             nd->AddText(ImVec2(p.x + S(14), p.y + (h - ts.y) * .5f), sel ? ui::rgb(ui::kGoldHi) : hov ? ui::rgb(ui::kBone) : ui::rgb(ui::kDim), up.c_str()); }
         ImGui::PopID();
@@ -2134,7 +2180,7 @@ void panel_draw(bool* visible) {
     ImGui::BeginChild("##content", ImVec2(0, -footer), ImGuiChildFlags_Borders);
     if (g_tab < ntab) {
         ImGui::SetNextItemWidth(-1);
-        ImGui::InputTextWithHint("##search", "Search...", g_search, sizeof g_search);
+        ImGui::InputTextWithHint("##search", tr("Search..."), g_search, sizeof g_search);
         ui::page_title(g_tabs[g_tab].name.c_str());
         if (!online) {
             text_dim(LINK_OFF " - load into a level with your character.", ui::kAmber);
@@ -2174,12 +2220,12 @@ void panel_draw(bool* visible) {
     dot(online ? ui::kGreen : ui::kAmber); ImGui::TextDisabled(online ? LINK_FOOT : LINK_FOOT_OFF); ImGui::SameLine(0, 18);
     if (!g_status.empty() && GetTickCount64() - g_status_at < 15000) {
         ImGui::PushStyleColor(ImGuiCol_Text, ui::rgbv(g_status_ok ? ui::kBone : ui::kRed));
-        std::string st = g_status; if (st.size() > 90) st = st.substr(0, 87) + "...";
+        std::string st = tr_msg(g_status); if (st.size() > 90) st = st.substr(0, 87) + "...";
         ImGui::TextUnformatted(st.c_str());
         ImGui::PopStyleColor();
         ImGui::SameLine();
     }
-    {   const std::string hide = hotkey_name(g_settings.hotkey) + "  hide";
+    {   const std::string hide = hotkey_name(g_settings.hotkey) + "  " + tr("hide");
         ImGui::SameLine(ImGui::GetWindowContentRegionMax().x - ImGui::CalcTextSize(hide.c_str()).x - S(4));
         ImGui::TextDisabled("%s", hide.c_str()); }
     ImGui::End();

@@ -1,6 +1,7 @@
 // Borderlands 4 Trainer - Copyright (c) 2026 RipXic. Source-available, see LICENSE.
 // (window messages, raw input, cursor clip/recenter), toasts, and the trinity:: glue symbols.
 #include "common.h"
+#include <fstream>
 #include "trinity_glue.h"
 #include "dx12_hook.h"
 #include "imgui.h"
@@ -146,7 +147,11 @@ static void apply_panel_theme(float k) {
     log("[overlay] panel scale %.2f, mouse cursor scale %.2f", k, s.MouseCursorScale);
 }
 
+// Fonts (languages ported from the Shadow of War trainer, 2026-11-30): every font gets its own letters first; letters it
+// does not have (Cyrillic, Chinese, Japanese, Korean ...) are merged in from Windows fonts. Only letters that appear in
+// the chosen language are loaded (lang_glyph_text), so the atlas stays small.
 static void load_fonts(float k) {
+    static bool lang_ready = false; if (!lang_ready) { lang_ready = true; lang_init(); }
     ImGuiIO& io = ImGui::GetIO();
     io.IniFilename = nullptr;  // layout lives in panel.json
     io.Fonts->Clear();
@@ -154,21 +159,75 @@ static void load_fonts(float k) {
     char win[MAX_PATH]; GetWindowsDirectoryA(win, MAX_PATH);
     std::string f = std::string(win) + "\\Fonts\\";
     auto exists = [](const std::string& p) { return GetFileAttributesA(p.c_str()) != INVALID_FILE_ATTRIBUTES; };
-    if (exists(f + "segoeui.ttf")) g_font_body = io.Fonts->AddFontFromFileTTF((f + "segoeui.ttf").c_str(), 17.f * k);
-    if (exists(f + "seguisb.ttf")) {
-        g_font_bold = io.Fonts->AddFontFromFileTTF((f + "seguisb.ttf").c_str(), 16.f * k);
-        g_font_title = io.Fonts->AddFontFromFileTTF((f + "seguisb.ttf").c_str(), 24.f * k);
+    static const ImWchar ranges[] = { 0x0020, 0x00FF, 0x2013, 0x2026, 0x2190, 0x21FF, 0x2600, 0x26FF, 0 };   // latin, dashes, arrows, stars
+
+    // letters beyond that set
+    ImFontGlyphRangesBuilder gb; gb.AddText(lang_glyph_text().c_str());
+    bool any = false, han = false, kana = false, hangul = false, thai = false;
+    for (unsigned c = 0x20; c <= 0xFFFF; ++c) {
+        if (!gb.GetBit(c)) continue;
+        bool base = false; for (const ImWchar* r = ranges; *r; r += 2) if (c >= r[0] && c <= r[1]) base = true;
+        if (base) continue;
+        any = true;
+        if (c >= 0x3040 && c <= 0x30FF) kana = true;
+        else if ((c >= 0x1100 && c <= 0x11FF) || (c >= 0xAC00 && c <= 0xD7AF)) hangul = true;
+        else if (c >= 0x0E00 && c <= 0x0E7F) thai = true;
+        else if (c >= 0x2E80 && c <= 0xFAFF) han = true;
+        else if (c >= 0xFF00 && c <= 0xFFEF) han = true;
     }
-    {   // skin fonts: <root>\skinont.ttf when present, else Impact
+    ImVector<ImWchar> extra; if (any) gb.BuildRanges(&extra);
+    std::vector<std::string> fb;               // fallback fonts, best first
+    if (any) {
+        auto first = [&](std::initializer_list<const char*> names) { for (auto n : names) if (exists(f + n)) { fb.push_back(f + n); return; } };
+        const std::string lc = lang_code(), own = lang_font_file();
+        if (!own.empty() && exists(own)) fb.push_back(own);
+        first({ "segoeui.ttf" });
+        const bool ja = lc.rfind("ja", 0) == 0, tw = lc.rfind("zh-TW", 0) == 0 || lc.rfind("zh-HK", 0) == 0;
+        if (ja) first({ "YuGothM.ttc", "meiryo.ttc", "msgothic.ttc" });
+        if (han && tw) first({ "msjh.ttc", "mingliu.ttc" });
+        if (hangul) first({ "malgun.ttf" });
+        if (han) first({ "msyh.ttc", "simsun.ttc" });
+        if (kana && !ja) first({ "YuGothM.ttc", "meiryo.ttc", "msgothic.ttc" });
+        if (thai) first({ "LeelawUI.ttf", "tahoma.ttf" });
+    }
+    // each font file is read once and shared (the Chinese ones are ~20 MB). The buffers live until the next rebuild:
+    // ImGui reads them again when the font texture is recreated (freeing them crashed a language switch)
+    static std::vector<std::pair<std::string, std::vector<char>>> files; files.clear(); files.reserve(32);
+    auto add = [&](const std::string& path, float px, const ImWchar* r, bool merge) -> ImFont* {
+        std::vector<char>* d = nullptr;
+        for (auto& x : files) if (x.first == path) d = &x.second;
+        if (!d) {
+            std::ifstream in(path, std::ios::binary); if (!in) return nullptr;
+            files.push_back({ path, std::vector<char>((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>()) });
+            d = &files.back().second;
+        }
+        if (d->size() < 256) return nullptr;
+        ImFontConfig c; c.FontDataOwnedByAtlas = false; c.MergeMode = merge;
+        return io.Fonts->AddFontFromMemoryTTF(d->data(), (int)d->size(), px, &c, r);
+    };
+    auto font = [&](const std::string& path, float px) -> ImFont* {
+        ImFont* o = add(path, px, ranges, false);
+        if (!o) return nullptr;
+        if (any) { add(path, px, extra.Data, true); for (auto& p : fb) if (p != path) add(p, px, extra.Data, true); }
+        return o;
+    };
+    if (exists(f + "segoeui.ttf")) g_font_body = font(f + "segoeui.ttf", 17.f * k);
+    if (exists(f + "seguisb.ttf")) {
+        g_font_bold = font(f + "seguisb.ttf", 16.f * k);
+        g_font_title = font(f + "seguisb.ttf", 24.f * k);
+    }
+    {   // skin fonts: <root>\skin\font.ttf when present, else Impact
         std::string sk = g_cfg.root + "\\skin\\font.ttf";
         if (!exists(sk)) sk = f + "impact.ttf";
-        if (exists(sk)) { g_font_skin = io.Fonts->AddFontFromFileTTF(sk.c_str(), 21.f * k); g_font_skin_big = io.Fonts->AddFontFromFileTTF(sk.c_str(), 30.f * k); }
+        if (exists(sk)) { g_font_skin = font(sk, 21.f * k); g_font_skin_big = font(sk, 30.f * k); }
     }
     if (!g_font_body) g_font_body = io.Fonts->AddFontDefault();
     if (!g_font_bold) g_font_bold = g_font_body;
     if (!g_font_title) g_font_title = g_font_bold;
     if (!g_font_skin) g_font_skin = g_font_bold;
     if (!g_font_skin_big) g_font_skin_big = g_font_title;
+    io.Fonts->Build();
+    log("[fonts] %s, atlas %dx%d, %zu fallback fonts", lang_code().c_str(), io.Fonts->TexWidth, io.Fonts->TexHeight, fb.size());
 }
 
 // ------------------------------------------------------------------ toasts
@@ -205,7 +264,7 @@ static void draw_toasts() {
         ImGui::Begin(id, nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoInputs |
                                   ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoSavedSettings);
         ImGui::PushStyleColor(ImGuiCol_Text, hex(0xebe5e5));
-        ImGui::TextUnformatted(t.text.c_str());
+        ImGui::TextUnformatted(tr_msg(t.text).c_str());
         ImGui::PopStyleColor();
         y += ImGui::GetWindowHeight() + 6;
         ImGui::End();

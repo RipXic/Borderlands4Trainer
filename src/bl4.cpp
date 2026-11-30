@@ -913,6 +913,45 @@ static json attr_clear(const json& a) {
     int n = 0; for (auto& [k, m] : g_mods) { attr_remove(m); ++n; }
     g_mods.clear(); save_attrs(); return ok({ {"cleared", n} });
 }
+// Master switch (1.1.9, Settings > Trainer): pausing remembers which options and stat changes are on
+// (<data>\paused.json), switches them off and the trainer hotkeys stop (hotkeys_tick). Resuming hands the list back to
+// the keepers, the same way they are re-applied at game start (toggles: next keeper pass, stats: attrs_tick).
+// Changes already made to the character (level, items, points) are the game's own and stay.
+static std::string paused_file() { return g_data_dir + "\\paused.json"; }
+static json pause_cmd(bool on) {
+    if (on) {
+        json snap = json::object();
+        {   std::lock_guard<std::mutex> lk(g_mtx); snap["toggles"] = g_active; }
+        json at = json::object(); for (auto& [k, m] : g_mods) at[k] = { {"type", m.type}, {"value", m.value} };
+        snap["attrs"] = at;
+        // a second pause (nothing on any more) keeps the list of the first one
+        if (snap["toggles"].empty() && at.empty()) { json old; std::ifstream f(paused_file()); if (f) return ok({ {"paused", true}, {"kept", true} }); }
+        { std::ofstream f(paused_file(), std::ios::trunc); f << snap.dump(1); }
+        std::vector<std::string> ids; for (auto& kv : snap["toggles"].items()) ids.push_back(kv.key());
+        for (auto& id : ids) set_toggle(id, false);
+        for (auto& [k, m] : g_mods) attr_remove(m);
+        const size_t n = g_mods.size(); g_mods.clear(); save_attrs();
+        plog("trainer paused: " + std::to_string(ids.size()) + " option(s) and " + std::to_string(n) + " stat change(s) switched off");
+        return ok({ {"paused", true}, {"toggles", (int)ids.size()}, {"stats", (int)n} });
+    }
+    json snap; try { std::ifstream f(paused_file()); if (f) snap = json::parse(f); } catch (...) { snap = json(); }
+    int nt = 0, na = 0;
+    if (snap.is_object()) {
+        const json tg = snap.value("toggles", json::object());
+        if (tg.is_object()) { std::lock_guard<std::mutex> lk(g_mtx); for (auto& kv : tg.items()) { g_active[kv.key()] = kv.value(); ++nt; } }
+        save_toggles(); g_last_pawn = 0;   // the keeper switches them on again on its next pass
+        const json at = snap.value("attrs", json::object());
+        if (at.is_object()) for (auto& kv : at.items()) {
+            if (!kv.value().is_object()) continue;
+            AttrMod m; m.name = kv.key(); m.type = kv.value().value("type", 3); m.value = kv.value().value("value", 1.0); m.pawn = 0;   // attrs_tick applies it
+            g_mods[m.name] = m; ++na;
+        }
+        save_attrs();
+    }
+    DeleteFileA(paused_file().c_str());
+    plog("trainer resumed: " + std::to_string(nt) + " option(s) and " + std::to_string(na) + " stat change(s) back on");
+    return ok({ {"paused", false}, {"toggles", nt}, {"stats", na} });
+}
 static void attrs_tick() {   // re-apply on a new pawn (zone change / respawn)
     if (g_mods.empty()) return;
     const uintptr_t pawn = player_pawn(); if (!pawn) return;
@@ -4096,6 +4135,7 @@ static int vk_of(const std::string& k0) {
 // ~0.4 ms a frame (2026-11-18 BL.PERF, 15 hotkeys) - twice the whole cheat keeper. Now: each key read once, 50 Hz.
 struct HotkeyDef { std::string id; int vk = 0; bool ctrl = false, shift = false, alt = false; bool was = false; };
 static void hotkeys_tick() {
+    if (g_settings.paused) return;   // master switch: trainer paused, its hotkeys do nothing
     static std::vector<HotkeyDef> defs; static unsigned gen = ~0u, kgen = ~0u; static ULONGLONG last = 0;
     if (gen != g_api_gen || kgen != feature_keys_gen()) {
         gen = g_api_gen; kgen = feature_keys_gen(); std::vector<HotkeyDef> fresh;
@@ -4490,6 +4530,9 @@ void post(const json& requests) {
             } else if ((op == "click" || op == "set") && it && it->contains("api")) {
                 json v = op == "set" ? req.value("v", json()) : json();
                 json res = run_action((*it)["api"].get<std::string>(), it->value("args", json::object()), v);
+                put_result(seq, res.value("ok", false), res.value("ok", false) ? "done" : res.value("message", std::string("failed")));
+            } else if (op == "pause") {
+                json res = pause_cmd(req.value("on", true));
                 put_result(seq, res.value("ok", false), res.value("ok", false) ? "done" : res.value("message", std::string("failed")));
             } else if (op == "all_off") {
                 std::vector<std::string> ids; for (auto& kv : g_active.items()) ids.push_back(kv.key());

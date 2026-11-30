@@ -25,9 +25,18 @@ it (controller: **LB + D-pad Down**).
 | Missions | Mission tools |
 | Money | Cash, eridium, gain multipliers, loot luck, Vault Card tokens and level for the card you pick (cards active on your character) |
 | Save | Progress tools and a save editor that applies when the game starts (your save is backed up first) |
-| Settings | Panel hotkey, trainer hotkeys (move or switch off each one), panel size and look, crash logs, trainer report |
+| Settings | Trainer on/off switch, language, panel hotkey, trainer hotkeys (move or switch off each one), panel size and look, crash logs, trainer report |
 
 Options you switch on are remembered and switched on again when you are back in the game.
+
+**Trainer on/off:** Settings > Trainer > "Trainer on" pauses the whole trainer in one click. Every option and stat
+change goes off and the trainer hotkeys do nothing. Switch it on again and your options come back. The switch is
+remembered between game starts.
+
+**Languages:** Settings > Language. German, Spanish, French, Italian, Japanese, Korean, Polish, Portuguese (Brazil),
+Russian, Turkish and Chinese (simplified, traditional) are machine-made drafts; corrections are welcome. Anyone can fix
+one or add a language with a text file in `BL4Trainer\lang` (see `lang\README.txt`); "Reload languages" picks up edits
+without a restart. Item, weapon, place and enemy names come from the game and stay in English.
 
 ## Using it
 
@@ -74,12 +83,12 @@ Python 3 for packaging.
 
 ```bat
 build.bat
-python package.py 1.1.8
+python package.py 1.1.9
 ```
 
 `build.bat` finds Visual Studio with `vswhere`, builds MinHook and Dear ImGui once, then the trainer (`build\native.dll`)
 and the drop-in loader (`build\dsound.dll`). `package.py` puts `native.dll` next to the contents of `data\` in
-`release\package\BL4Trainer\`, adds `dsound.dll` and `INSTALL.txt`, zips it as `release\BL4Trainer_1.1.8.zip` - the
+`release\package\BL4Trainer\`, adds `dsound.dll` and `INSTALL.txt`, zips it as `release\BL4Trainer_1.1.9.zip` - the
 same layout as the release download - and prints SHA-256 checksums.
 
 ## What the trainer does (and does not do)
@@ -95,7 +104,7 @@ same layout as the release download - and prints SHA-256 checksums.
 - No network code: the DLL opens no sockets and talks to nothing outside the game.
 - No game file is changed (it only adds `dsound.dll` and its folder). Edits to your character end up in your save
   because the game saves them.
-- Files it writes, all inside its own folder: `trainer.log`, `loaded_mods.log`, `logs\`, `settings.json`, `data\` (switched-on options,
+- Files it writes, all inside its own folder: `trainer.log`, `loaded_mods.log`, `logs\`, `settings.json`, `data\` (switched-on options, the trainer on/off snapshot,
   edited values, positions), `save_backups\` and `serials.txt` (when you export item serials).
 - Never touches premium currency, SHiFT-managed items (golden keys) or paid content: Vault Card tools only work on
   cards that are active on your character.
@@ -109,12 +118,12 @@ of it. See [LICENSE](LICENSE). Official download: https://github.com/RipXic/Bord
 
 | Path | Contents |
 | --- | --- |
-| `src/` | The trainer DLL: overlay and panel (`overlay.cpp`, `dx12_hook.cpp`, `panel.cpp`, `skin.cpp`, `ui_kit.h`), engine access (`ue.cpp`), the game features (`bl4.cpp`, `items.cpp`, `savefile.cpp`, `serial.cpp`), logs and the trainer report (`core.cpp`, `report.cpp`) |
+| `src/` | The trainer DLL: overlay and panel (`overlay.cpp`, `dx12_hook.cpp`, `panel.cpp`, `skin.cpp`, `ui_kit.h`), engine access (`ue.cpp`), the game features (`bl4.cpp`, `items.cpp`, `savefile.cpp`, `serial.cpp`), logs and the trainer report (`core.cpp`, `report.cpp`), languages (`lang.cpp`) |
 | `src/trinity/` | Controller input (XInput / DualSense), ported from Trinity (MIT) |
 | `proxy/` | `dsound.dll`: the drop-in loader the game loads by itself; passes sound calls on and loads the trainer |
 | `res/` | Version information |
 | `install.txt`, `data_readme.txt` | `INSTALL.txt` and `BL4Trainer\README.txt` in the release zip |
-| `data/` | Files shipped next to the DLL: the panel layout, item / enemy / place catalogs, legendary recipes, the panel skin |
+| `data/` | Files shipped next to the DLL: the panel layout, item / enemy / place catalogs, legendary recipes, the panel skin, the translations (`lang/`) |
 | `third_party/` | [Dear ImGui](https://github.com/ocornut/imgui) 1.91.9b, [MinHook](https://github.com/TsudaKageyu/minhook), [nlohmann/json](https://github.com/nlohmann/json) - each under its own license |
 
 ## Not affiliated

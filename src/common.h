@@ -21,7 +21,7 @@ using json = nlohmann::json;
 
 namespace wb {
 
-constexpr const char* kVersion = "1.1.8";
+constexpr const char* kVersion = "1.1.9";
 constexpr const char* kGameExe = "Borderlands4.exe";
 
 struct Config {
@@ -43,7 +43,26 @@ struct Settings {
     Hotkey hotkey;
     bool developer_mode = false;
     float ui_scale = 1.f;          // panel scale 0.75 .. 1.5 (font scale + layout, no font rebuild)
+    std::string language = "en";   // lang\<code>.json (lang.cpp); "en" = the built-in English
+    bool paused = false;           // master switch: trainer paused - options off (remembered), trainer hotkeys ignored
 };
+// ---- languages (lang.cpp): English text in, translated text out (English when there is none)
+struct LangInfo { std::string code, name; };
+const char* tr(const char* s);
+std::string tr(const std::string& s);
+std::string tr_label(const char* s);            // ImGui label "Text##id": text translated, id kept
+std::string tr_msg(const std::string& s);       // messages: whole text, a {1} pattern, or "label - message"
+std::string upper_utf8(const std::string& s);
+std::string lower_utf8(const std::string& s);
+void lang_init();
+std::vector<LangInfo> lang_list();
+std::string lang_code();
+void lang_request(const std::string& code);     // applied between two frames (lang_poll)
+void lang_reload();                             // re-read the files (after editing a translation)
+bool lang_poll();                               // true = texts changed (also picks up settings.json "language")
+bool lang_fonts_dirty();                        // font builder: rebuild the fonts (once per change)
+std::string lang_font_file();
+std::string lang_glyph_text();
 extern Settings g_settings;
 void settings_load();                          // missing / invalid file = defaults; publishes the hotkey to the overlay
 bool settings_save(std::string* err = nullptr); // settings.json.tmp + MoveFileEx replace

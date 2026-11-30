@@ -134,6 +134,8 @@ void settings_load() {
                 }
                 auto us = j.find("ui_scale");
                 if (us != j.end() && us->is_number()) { const double v = us->get<double>(); if (std::isfinite(v)) s.ui_scale = (float)std::clamp(v, 0.75, 1.5); }
+                auto lg = j.find("language"); if (lg != j.end() && lg->is_string() && !lg->get<std::string>().empty()) s.language = lg->get<std::string>();
+                auto pz = j.find("paused"); if (pz != j.end() && pz->is_boolean()) s.paused = pz->get<bool>();
                 auto fj = j.find("feature_hotkeys");
                 if (fj != j.end() && fj->is_object())
                     for (auto& kv : fj->items()) {
@@ -160,7 +162,9 @@ bool settings_save(std::string* err) {
     json j = {
         {"hotkey", { {"vk", g_settings.hotkey.vk}, {"ctrl", g_settings.hotkey.ctrl}, {"shift", g_settings.hotkey.shift}, {"alt", g_settings.hotkey.alt} }},
         {"ui_scale", std::round(g_settings.ui_scale * 100.0) / 100.0},
+        {"language", g_settings.language},
     };
+    if (g_settings.paused) j["paused"] = true;
     {   json fj = json::object(); std::lock_guard<std::mutex> lk(g_fk_mtx);
         for (auto& kv : g_fk) {
             if (!kv.second) { fj[kv.first] = { {"off", true} }; continue; }

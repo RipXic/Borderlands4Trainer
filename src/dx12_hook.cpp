@@ -15,6 +15,7 @@
 #include "trinity/hooks/xinput_hook.h"
 #include "hdr_composite_shader.h"
 #include "trinity_glue.h"
+namespace wb { bool lang_fonts_dirty(); }   // lang.cpp
 
 #pragma comment(lib, "d3d12.lib")
 #pragma comment(lib, "dxgi.lib")
@@ -97,6 +98,7 @@ namespace trinity::hooks
     };
 
     static ID3D12Device*              g_device      = nullptr;
+    static ID3D12CommandQueue*        g_imguiQueue  = nullptr;   // ImGui font uploads (kept across font rebuilds)
     static ID3D12DescriptorHeap*      g_rtvHeap     = nullptr;
     static ID3D12DescriptorHeap*      g_srvHeap     = nullptr;
     static ID3D12GraphicsCommandList* g_commandList = nullptr;
@@ -676,10 +678,27 @@ namespace trinity::hooks
         // format/color space - see the "HDR-aware overlay compositing" comment
         // above. The composite pass (EnsureCompositePipeline) is what actually
         // targets g_scFormat.
-        ImGui_ImplDX12_Init(
-            g_device, g_bufferCount, DXGI_FORMAT_R8G8B8A8_UNORM, g_srvHeap,
-            g_srvHeap->GetCPUDescriptorHandleForHeapStart(),
-            g_srvHeap->GetGPUDescriptorHandleForHeapStart());
+        // Our own command queue for ImGui's font upload: the legacy Init owned its queue and
+        // InvalidateDeviceObjects released it, so a font rebuild (language change) then crashed.
+        {
+            D3D12_COMMAND_QUEUE_DESC qd = {};
+            qd.Type = D3D12_COMMAND_LIST_TYPE_DIRECT;
+            qd.NodeMask = 1;
+            if (!g_imguiQueue && FAILED(g_device->CreateCommandQueue(&qd, IID_PPV_ARGS(&g_imguiQueue))))
+            {
+                LOG_ERR("InitImGui: command queue creation failed.");
+                return false;
+            }
+            ImGui_ImplDX12_InitInfo ii;
+            ii.Device = g_device;
+            ii.CommandQueue = g_imguiQueue;
+            ii.NumFramesInFlight = static_cast<int>(g_bufferCount);
+            ii.RTVFormat = DXGI_FORMAT_R8G8B8A8_UNORM;
+            ii.SrvDescriptorHeap = g_srvHeap;
+            ii.LegacySingleSrvCpuDescriptor = g_srvHeap->GetCPUDescriptorHandleForHeapStart();
+            ii.LegacySingleSrvGpuDescriptor = g_srvHeap->GetGPUDescriptorHandleForHeapStart();
+            ImGui_ImplDX12_Init(&ii);
+        }
 
         // Load the game's UI icon atlases into the SRV heap (slots 2+; slot 0 is
         // the ImGui font, slot 1 is reserved for the HDR composite offscreen
@@ -803,6 +822,7 @@ namespace trinity::hooks
         if (!submitQueue)
             return Skip("present queue not known yet");
 
+        if (wb::lang_fonts_dirty()) ui::g_needFontRebuild = true;   // a language change: fonts with its letters
         if (ui::g_needFontRebuild)
         {
             // Wait for all in-flight frames to finish on the GPU before destroying the old font texture
@@ -1742,6 +1762,7 @@ namespace trinity::hooks
         {
             ui::IconsShutdown();
             ImGui_ImplDX12_Shutdown();
+            if (g_imguiQueue) { g_imguiQueue->Release(); g_imguiQueue = nullptr; }
             ImGui_ImplWin32_Shutdown();
             ImGui::DestroyContext();
             g_imguiReady = false;

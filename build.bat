@@ -25,7 +25,7 @@ if not exist "%OBJ%\imgui_impl_dx12.obj" (
   cl %FLAGS% %INC% /c /Fo"%OBJ%\\" "%IMG%\imgui.cpp" "%IMG%\imgui_draw.cpp" "%IMG%\imgui_tables.cpp" "%IMG%\imgui_widgets.cpp" "%IMG%\backends\imgui_impl_win32.cpp" "%IMG%\backends\imgui_impl_dx12.cpp" || exit /b 1
 )
 echo === trainer
-cl %FLAGS% %INC% /c /Fo"%OBJ%\\" "%ROOT%src\core.cpp" "%ROOT%src\overlay.cpp" "%ROOT%src\panel.cpp" "%ROOT%src\settings.cpp" "%ROOT%src\dx12_hook.cpp" "%ROOT%src\skin.cpp" "%ROOT%src\ue.cpp" "%ROOT%src\bl4.cpp" "%ROOT%src\savefile.cpp" "%ROOT%src\serial.cpp" "%ROOT%src\items.cpp" "%ROOT%src\report.cpp" "%ROOT%src\trinity\hooks\xinput_hook.cpp" "%ROOT%src\trinity\hooks\dualsense.cpp" || exit /b 1
+cl %FLAGS% %INC% /c /Fo"%OBJ%\\" "%ROOT%src\core.cpp" "%ROOT%src\overlay.cpp" "%ROOT%src\panel.cpp" "%ROOT%src\settings.cpp" "%ROOT%src\dx12_hook.cpp" "%ROOT%src\skin.cpp" "%ROOT%src\ue.cpp" "%ROOT%src\bl4.cpp" "%ROOT%src\savefile.cpp" "%ROOT%src\serial.cpp" "%ROOT%src\items.cpp" "%ROOT%src\report.cpp" "%ROOT%src\lang.cpp" "%ROOT%src\trinity\hooks\xinput_hook.cpp" "%ROOT%src\trinity\hooks\dualsense.cpp" || exit /b 1
 echo === version resources
 rc /nologo /i "%ROOT%res" /fo "%OBJ%\dll_version.res" "%ROOT%res\dll.rc" || exit /b 1
 rc /nologo /i "%ROOT%res" /fo "%OUT%\proxy_version.res.tmp" "%ROOT%res\proxy.rc" || exit /b 1
