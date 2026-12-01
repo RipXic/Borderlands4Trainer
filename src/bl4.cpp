@@ -702,8 +702,8 @@ static void loot_tick() {
         if (!fresh.empty() && pl.bring) { const int n = bring(fresh, pl.dist); g_last_loot["brought"] = g_last_loot.value("brought", 0) + n; }
         if (!fresh.empty() && pl.level > pl.asked && !pl.told) { pl.told = true; g_last_loot["level"] = pl.level;
             toast("Dropped at level " + std::to_string(pl.level) + " - the lowest level this item drops at"); plog("loot " + pl.pool + " raised to lvl " + std::to_string(pl.level)); }
-        if (pl.mine.empty() && pl.raise && pl.retry_at && now > pl.retry_at && pl.level < 60 && pl.raises < 14) {   // nothing dropped: a few levels higher
-            pl.level = std::min(60, pl.level + (pl.level < 20 ? 2 : 5)); ++pl.raises;
+        if (pl.mine.empty() && pl.raise && pl.retry_at && now > pl.retry_at && pl.level < kMaxItemLevel && pl.raises < 14) {   // nothing dropped: a few levels higher
+            pl.level = std::min(kMaxItemLevel, pl.level + (pl.level < 20 ? 2 : 5)); ++pl.raises;
             int okn = 0; for (int i = 0; i < pl.count; ++i) if (loot_roll(pl.pool, pl.level, pl.at, nullptr)) ++okn;
             pl.retry_at = okn ? now + 1800 : 0; pl.until = now + 4000;
         }
@@ -2288,9 +2288,9 @@ static void build_tick() {
     if (g_build.fresh.empty()) {
         if (now - g_build.spawned_at > 4000) {
             ++g_build.empty;
-            if (g_build.tries >= g_build.max_tries || (g_build.empty >= 3 && g_build.level >= 60)) { build_finish(fail("NO_DROP", "the pool " + g_build.pool + " drops nothing, even at level 60")); return; }
+            if (g_build.tries >= g_build.max_tries || (g_build.empty >= 3 && g_build.level >= kMaxItemLevel)) { build_finish(fail("NO_DROP", "the pool " + g_build.pool + " drops nothing, even at level " + std::to_string(kMaxItemLevel))); return; }
             if (g_build.empty >= 2) {   // two empty rolls in a row at this level: this pool needs a higher level
-                g_build.level = std::min(60, g_build.level + 5); g_build.empty = 0;
+                g_build.level = std::min(kMaxItemLevel, g_build.level + 5); g_build.empty = 0;
                 toast("Builder: nothing drops at this level - trying level " + std::to_string(g_build.level));
             }
             build_spawn();

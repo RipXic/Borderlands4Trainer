@@ -15,7 +15,7 @@ it (controller: **LB + D-pad Down**).
 | Skills | Action skill without cooldown or with fast refill, endless duration, skill points, specialization tokens, SDU tokens, respec (applies at once) |
 | Movement | Speed, infinite jump, fly and fly through walls, saved positions, fast travel to any of 353 places (searchable list) |
 | Loot | Spawn items and any legendary by name (searchable list), drops at your level, loot vacuum, item and storage tools |
-| Builder / Gear Maker | Build weapons and gear part by part: maker, type, rarity, level, parts, perks and elements; read and edit perk numbers |
+| Builder / Gear Maker | Build weapons and gear part by part: maker, type, rarity, level (up to 70), parts, perks and elements; read and edit perk numbers |
 | Items | Item serial tools for your backpack, bank and equipped items |
 | Difficulty | Difficulty presets, enemy health and numbers, bosses, rewards |
 | Enemies | Spawn enemies, change enemies near you (rank, team, size, weapon), spawn swaps |
@@ -83,12 +83,12 @@ Python 3 for packaging.
 
 ```bat
 build.bat
-python package.py 1.1.9
+python package.py 1.1.10
 ```
 
 `build.bat` finds Visual Studio with `vswhere`, builds MinHook and Dear ImGui once, then the trainer (`build\native.dll`)
 and the drop-in loader (`build\dsound.dll`). `package.py` puts `native.dll` next to the contents of `data\` in
-`release\package\BL4Trainer\`, adds `dsound.dll` and `INSTALL.txt`, zips it as `release\BL4Trainer_1.1.9.zip` - the
+`release\package\BL4Trainer\`, adds `dsound.dll` and `INSTALL.txt`, zips it as `release\BL4Trainer_1.1.10.zip` - the
 same layout as the release download - and prints SHA-256 checksums.
 
 ## What the trainer does (and does not do)

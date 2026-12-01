@@ -21,7 +21,8 @@ using json = nlohmann::json;
 
 namespace wb {
 
-constexpr const char* kVersion = "1.1.9";
+constexpr const char* kVersion = "1.1.10";
+constexpr int kMaxItemLevel = 70;   // the game's level cap since game update 1.10 (was 60)
 constexpr const char* kGameExe = "Borderlands4.exe";
 
 struct Config {

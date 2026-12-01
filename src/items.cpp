@@ -759,7 +759,7 @@ static json legendary_cmd(const json& a) {
         std::transform(n.begin(), n.end(), n.begin(), ::tolower); std::transform(d.begin(), d.end(), d.begin(), ::tolower); std::transform(lw.begin(), lw.end(), lw.begin(), ::tolower);
         if ((wc >= 0 && r.value("comp", -1) == wc) || (!lw.empty() && (n == lw || d == lw))) { rec = &r; break; } }
     if (!rec) return fail("NOT_FOUND", "no such legendary for type " + std::to_string(ty));
-    gm_new_legendary(ty, *rec, std::clamp(a.value("level", 50), 1, 60));
+    gm_new_legendary(ty, *rec, std::clamp(a.value("level", 50), 1, kMaxItemLevel));
     std::string ser, txt; if (!gm_build(ser, txt)) return fail("ENCODE", "the legendary does not encode");
     return ok({ {"serial", ser}, {"text", txt}, {"name", rec->value("name", std::string())} });
 }
@@ -957,7 +957,7 @@ void draw_gearmaker_page(float S) {
         if (!gm::new_lvl_set) { gm::new_lvl_set = true;   // start at the character's level (was always 5)
             bg_run([] { json r = dk::cmd("BL.STATE", json::object()); double lv = 0;
                         try { lv = r["data"]["player"].value("level", 0.0); } catch (...) {}
-                        if (lv >= 1) { std::lock_guard<std::mutex> lk2(g_mtx); gm::new_lvl = std::clamp((int)lv, 1, 60); } },
+                        if (lv >= 1) { std::lock_guard<std::mutex> lk2(g_mtx); gm::new_lvl = std::clamp((int)lv, 1, kMaxItemLevel); } },
                    [] {}); }
         static const char* tnames[] = { "Pistol", "Shotgun", "Assault Rifle", "SMG", "Sniper" };
         static const char* tkeys[] = { "Weapon_PS", "Weapon_SG", "Weapon_AR", "Weapon_SM", "Weapon_SR" };
@@ -971,7 +971,7 @@ void draw_gearmaker_page(float S) {
             for (int i = 0; i < (int)lists.size(); ++i) if (ImGui::Selectable(pretty(type_of(lists[i]), lists[i]).c_str(), i == s_maker)) s_maker = i;
             ImGui::EndCombo(); }
         ImGui::SameLine(); ImGui::SetNextItemWidth(S * 130); ImGui::Combo("##sr", &s_rar, rnames, 4);
-        ImGui::SameLine(); ImGui::SetNextItemWidth(S * 110); if (ImGui::InputInt("lvl##sl", &s_lvl)) s_lvl = std::clamp(s_lvl, 1, 60);
+        ImGui::SameLine(); ImGui::SetNextItemWidth(S * 110); if (ImGui::InputInt("lvl##sl", &s_lvl)) s_lvl = std::clamp(s_lvl, 1, kMaxItemLevel);
         ImGui::SameLine(); if (ImGui::Button(tr_label("Start").c_str()) && !lists.empty()) gm_new(lists[s_maker], s_rar, s_lvl);
         {   // ---- any legendary of this gun type, also the ones no loot pool drops (boss drops)
             static int s_leg = 0;
@@ -1011,7 +1011,7 @@ void draw_gearmaker_page(float S) {
     ImGui::Separator();
     const Type* own = type_of(gm::own);
     ImGui::TextColored(gold, "%s", pretty(own, gm::own).c_str()); ImGui::SameLine();
-    if (gm::level_ok) { ImGui::SetNextItemWidth(S * 140); if (ImGui::InputInt("Level##gm", &gm::level)) gm::level = std::clamp(gm::level, 1, 60); }
+    if (gm::level_ok) { ImGui::SetNextItemWidth(S * 140); if (ImGui::InputInt("Level##gm", &gm::level)) gm::level = std::clamp(gm::level, 1, kMaxItemLevel); }
     else ImGui::TextDisabled("%s", tr("no level on this item"));
     ImGui::SameLine(); ImGui::TextDisabled("%s", tr("(higher than your level = you can carry it but not use it yet)"));
 

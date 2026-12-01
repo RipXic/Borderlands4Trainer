@@ -150,6 +150,16 @@
        }
       },
       {
+       "id": "lvl70",
+       "type": "button",
+       "label": "Level 70",
+       "button": "SET",
+       "api": "Player.SetLevel",
+       "args": {
+        "ExperienceLevel": 70
+       }
+      },
+      {
        "id": "set_spec",
        "type": "input",
        "label": "Set specialization level",
@@ -3361,7 +3371,7 @@
        },
        "arg": "v",
        "min": 0,
-       "max": 60,
+       "max": 70,
        "step": 1,
        "default": 0
       },
